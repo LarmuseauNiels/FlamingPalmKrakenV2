@@ -1,6 +1,7 @@
 import { GuildMember, GuildTextBasedChannel, PermissionFlagsBits } from "discord.js";
 import { GuildMusicPlayer } from "./MusicPlayer";
 import { MusicSourceError, Track, resolveQuery } from "./MusicSource";
+import { SpotifyFollow, SpotifySong, spotifySong } from "./SpotifyFollow";
 
 /**
  * The checks and steps behind "play this for me", shared by /play and the
@@ -16,6 +17,8 @@ export interface PlayResult {
   playlistTitle: string | null;
   /** True when the first added track started straight away. */
   startedNow: boolean;
+  /** Display name of the member whose Spotify the player follows; the queue waits for unfollow. */
+  following: string | null;
   /** 1-based queue position of the first added track; 0 when it is playing. */
   position: number;
 }
@@ -30,6 +33,30 @@ export async function playForMember(
   query: string,
   textChannel?: GuildTextBasedChannel | null
 ): Promise<PlayResult> {
+  const voiceChannel = assertCanJoin(member);
+  const { tracks, playlistTitle } = await resolveQuery(query, member.id);
+  if (tracks.length === 0) throw new MusicSourceError(`No results for "${query}".`);
+
+  const music = await GuildMusicPlayer.connect(voiceChannel, textChannel ?? (voiceChannel as any));
+  const following = music.follow?.name ?? null;
+  const startedNow = !music.current && !following;
+  const before = music.queue.length;
+  const count = music.enqueue(tracks, textChannel ?? undefined);
+  if (count === 0) throw new MusicSourceError("The queue is full. Skip or remove some songs first.");
+
+  return {
+    music,
+    added: tracks.slice(0, count),
+    found: tracks.length,
+    playlistTitle,
+    startedNow,
+    following,
+    position: startedNow ? 0 : before + 1,
+  };
+}
+
+/** `member`'s voice channel, if the bot may join it (or is already playing there). */
+function assertCanJoin(member: GuildMember) {
   const voiceChannel = member.voice.channel;
   if (!voiceChannel) throw new MusicSourceError("Join a voice channel first, then try again.");
 
@@ -45,24 +72,49 @@ export async function playForMember(
   if (!perms?.has([PermissionFlagsBits.Connect, PermissionFlagsBits.Speak]) || !voiceChannel.joinable) {
     throw new MusicSourceError(`I don't have permission to join and speak in <#${voiceChannel.id}>.`);
   }
+  return voiceChannel;
+}
 
-  const { tracks, playlistTitle } = await resolveQuery(query, member.id);
-  if (tracks.length === 0) throw new MusicSourceError(`No results for "${query}".`);
+export const NOT_ON_SPOTIFY =
+  "I can't see you listening to Spotify. Start a song, and check that Spotify is connected to Discord " +
+  "(User Settings → Connections → Spotify) with \"Display Spotify as your status\" turned on.";
+
+export interface FollowResult {
+  music: GuildMusicPlayer;
+  song: SpotifySong;
+  /** Display name of whoever was followed before, when that was someone else. */
+  replaced: string | null;
+  /** They were already being followed; nothing changed. */
+  already: boolean;
+}
+
+/**
+ * Joins `member`'s voice channel if needed and makes the player play along
+ * with their Spotify. They must be listening right now, so the bot doesn't
+ * join just to sit there.
+ */
+export async function followForMember(
+  member: GuildMember,
+  textChannel?: GuildTextBasedChannel | null
+): Promise<FollowResult> {
+  const voiceChannel = assertCanJoin(member);
+  const song = spotifySong(member.presence);
+  if (!song) throw new MusicSourceError(NOT_ON_SPOTIFY);
 
   const music = await GuildMusicPlayer.connect(voiceChannel, textChannel ?? (voiceChannel as any));
-  const startedNow = !music.current;
-  const before = music.queue.length;
-  const count = music.enqueue(tracks, textChannel ?? undefined);
-  if (count === 0) throw new MusicSourceError("The queue is full. Skip or remove some songs first.");
+  const previous = music.follow;
+  if (previous?.userId === member.id) return { music, song, replaced: null, already: true };
 
-  return {
-    music,
-    added: tracks.slice(0, count),
-    found: tracks.length,
-    playlistTitle,
-    startedNow,
-    position: startedNow ? 0 : before + 1,
-  };
+  const follow = new SpotifyFollow(music, member);
+  music.startFollowing(follow);
+  follow.update(song);
+  return { music, song, replaced: previous?.name ?? null, already: false };
+}
+
+/** Why skipping makes no sense right now, or null. */
+export function skipBlockedReason(music: GuildMusicPlayer): string | null {
+  if (!music.follow) return null;
+  return `I'm following ${music.follow.name}'s Spotify, so the next song is whatever they play. Skip it in Spotify, or use \`/music unfollow\`.`;
 }
 
 /**

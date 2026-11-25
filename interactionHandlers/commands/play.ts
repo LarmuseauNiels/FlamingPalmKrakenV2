@@ -67,6 +67,9 @@ export default class PlayCommand implements IHandler {
       } else {
         content = `➕ Queued ${trackLink(first)} · ${length} — position **${result.position}**`;
       }
+      if (result.following) {
+        content += `\n🟢 I'm following ${escapeMarkdown(result.following)}'s Spotify, so this plays after \`/music unfollow\`.`;
+      }
       // Suppress the link preview; the now-playing message already shows it.
       await interaction.editReply({ content, flags: ["SuppressEmbeds"], allowedMentions: { parse: [] } } as any);
     } catch (err) {

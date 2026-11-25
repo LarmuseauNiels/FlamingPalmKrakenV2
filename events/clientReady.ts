@@ -9,6 +9,7 @@ import {
 import { FpgClient } from "../components/FpgClient";
 import { IEvent } from "../interfaces/IEvent";
 import { createLogger } from "../utils/logger";
+import { registerCommands } from "../utils/commandRegistration";
 
 const log = createLogger("ClientReady");
 
@@ -32,6 +33,13 @@ export default class ready implements IEvent {
         client.user!.tag
       }, version ${(process.env.CAPROVER_GIT_COMMIT_SHA ?? "unknown").slice(0, 7)}`
     );
+    // Keeps Discord's slash commands in step with the code, so a deploy that
+    // adds or changes a command needs no separate `npm run deploy`.
+    if (process.env.REGISTER_COMMANDS_ON_START !== "false") {
+      registerCommands().catch((error) => log.error("Failed to register commands:", error));
+    } else {
+      log.info("REGISTER_COMMANDS_ON_START=false: not registering commands; run `npm run deploy` after command changes.");
+    }
     // Some of these are async (initial fetches before scheduling); a failed
     // start must be logged, not left as an unhandled rejection.
     for (const moduleName of ["statistics", "VintageStoryStatus", "PelicanStatusMonitor", "SparkReminder", "RaidReminders"]) {

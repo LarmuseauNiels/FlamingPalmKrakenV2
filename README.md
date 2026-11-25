@@ -12,7 +12,7 @@ A Discord bot for the FlamingPalm gaming community, providing raid scheduling, a
 - **Web API** — Express server with Discord OAuth for a companion website
 - **Game Server Status** — Vintage Story and Pelican-managed game server monitoring
 - **Discord Activity** — in-Discord points storefront (see `docs/ACTIVITY_SETUP.md`)
-- **Music Player** — `/play` songs from YouTube, SoundCloud, Bandcamp and more in voice channels, with a queue and button controls — or just ask Kraken AI ("play some lofi", "skip this", "turn it down")
+- **Music Player** — `/play` songs from YouTube, SoundCloud, Bandcamp and more in voice channels, with a queue and button controls — or just ask Kraken AI ("play some lofi", "skip this", "turn it down"). `/music follow` makes the bot play along with what you're listening to on Spotify (needs Spotify shown as your Discord status)
 
 ## Stack
 
@@ -85,7 +85,8 @@ A Discord bot for the FlamingPalm gaming community, providing raid scheduling, a
    npx prisma generate
    ```
 
-5. **Register slash commands with Discord**
+5. **Slash commands** are registered with Discord each time the bot starts.
+   To register without starting it (or with `REGISTER_COMMANDS_ON_START=false`), run:
 
    ```bash
    npm run deploy
@@ -103,14 +104,14 @@ A Discord bot for the FlamingPalm gaming community, providing raid scheduling, a
 |---|---|
 | `npm run build` | Compile TypeScript to `./bin/` |
 | `npm start` | Run the compiled bot |
-| `npm run deploy` | Build and register slash commands with Discord |
+| `npm run deploy` | Build and register slash commands by hand (the bot also does this on start) |
 
 ## Project Structure
 
 ```
 FlamingPalmKrakenV2/
 ├── index.ts                  # Bot entry point
-├── deploy-commands.ts        # Registers slash commands with Discord API
+├── deploy-commands.ts        # Manual command registration (the bot also registers on start)
 ├── prisma/
 │   ├── schema.prisma         # MySQL schema
 │   └── migrations/           # Prisma migration history
@@ -150,7 +151,7 @@ FlamingPalmKrakenV2/
 
 1. Create `interactionHandlers/commands/my-command.ts`
 2. Export a default object implementing `IHandler` with a `SlashCommandBuilder` in `data`
-3. Run `npm run deploy` to register the command with Discord
+3. Restart the bot — it registers its commands with Discord on start
 
 ### Adding a Button Handler
 

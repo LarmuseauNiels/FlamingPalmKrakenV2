@@ -44,14 +44,25 @@ export function nowPlayingPayload(music: GuildMusicPlayer) {
   if (!track) return endedPayload("Nothing is playing.");
 
   const next = music.queue[0];
+  const follow = music.follow;
+  const state = music.paused ? "⏸️ Paused" : "🎶 Now playing";
+  const queued = `${music.queue.length} song${music.queue.length === 1 ? "" : "s"} queued for after`;
   const embed = new EmbedBuilder()
     .setColor(COLOR)
-    .setAuthor({ name: music.paused ? "⏸️ Paused" : "🎶 Now playing" })
+    .setAuthor({ name: follow ? `${state} · following ${follow.name}'s Spotify` : state })
     .setDescription(`**${trackLink(track, 200)}**${track.author ? `\n${escapeMarkdown(track.author)}` : ""}`)
     .addFields(
       { name: "Length", value: formatDuration(track.duration, track.isLive), inline: true },
-      { name: "Requested by", value: `<@${track.requestedBy}>`, inline: true },
-      { name: "Up next", value: next ? trackLink(next, 60) : "Nothing queued", inline: false }
+      follow
+        ? { name: "Spotify of", value: `<@${follow.userId}>`, inline: true }
+        : { name: "Requested by", value: `<@${track.requestedBy}>`, inline: true },
+      follow
+        ? {
+            name: "Up next",
+            value: `Whatever ${escapeMarkdown(follow.name)} plays next${music.queue.length ? ` · ${queued}` : ""}`,
+            inline: false,
+          }
+        : { name: "Up next", value: next ? trackLink(next, 60) : "Nothing queued", inline: false }
     )
     .setFooter({
       text: `Volume ${music.volume}% · Loop: ${LOOP_LABEL[music.loop]} · ${music.queue.length} in queue`,
@@ -59,6 +70,17 @@ export function nowPlayingPayload(music: GuildMusicPlayer) {
   if (track.thumbnail) embed.setThumbnail(track.thumbnail);
 
   return { embeds: [embed], components: [controlsRow(music)] };
+}
+
+/** Following someone's Spotify, between songs or while their song is looked up. */
+export function followWaitingPayload(music: GuildMusicPlayer) {
+  const follow = music.follow;
+  if (!follow) return endedPayload("Nothing is playing.");
+  const embed = new EmbedBuilder()
+    .setColor(COLOR)
+    .setDescription(`🟢 Following <@${follow.userId}>'s Spotify — waiting for their next song.`);
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(unfollowButton(), stopButton());
+  return { embeds: [embed], components: [row] };
 }
 
 export function endedPayload(message: string) {
@@ -73,16 +95,15 @@ function controlsRow(music: GuildMusicPlayer) {
       .setEmoji(music.paused ? "▶️" : "⏸️")
       .setLabel(music.paused ? "Resume" : "Pause")
       .setStyle(music.paused ? ButtonStyle.Success : ButtonStyle.Secondary),
-    new ButtonBuilder()
-      .setCustomId("music_skip")
-      .setEmoji("⏭️")
-      .setLabel("Skip")
-      .setStyle(ButtonStyle.Primary),
-    new ButtonBuilder()
-      .setCustomId("music_stop")
-      .setEmoji("⏹️")
-      .setLabel("Stop")
-      .setStyle(ButtonStyle.Danger),
+    // Spotify picks the songs while following, so Skip becomes Unfollow.
+    music.follow
+      ? unfollowButton()
+      : new ButtonBuilder()
+          .setCustomId("music_skip")
+          .setEmoji("⏭️")
+          .setLabel("Skip")
+          .setStyle(ButtonStyle.Primary),
+    stopButton(),
     new ButtonBuilder()
       .setCustomId("music_shuffle")
       .setEmoji("🔀")
@@ -93,6 +114,22 @@ function controlsRow(music: GuildMusicPlayer) {
       .setEmoji(music.loop === "track" ? "🔂" : "🔁")
       .setStyle(music.loop === "off" ? ButtonStyle.Secondary : ButtonStyle.Success)
   );
+}
+
+function unfollowButton() {
+  return new ButtonBuilder()
+    .setCustomId("music_unfollow")
+    .setEmoji("🚫")
+    .setLabel("Unfollow Spotify")
+    .setStyle(ButtonStyle.Primary);
+}
+
+function stopButton() {
+  return new ButtonBuilder()
+    .setCustomId("music_stop")
+    .setEmoji("⏹️")
+    .setLabel("Stop")
+    .setStyle(ButtonStyle.Danger);
 }
 
 export function queueEmbed(music: GuildMusicPlayer, page: number) {
@@ -121,7 +158,11 @@ export function queueEmbed(music: GuildMusicPlayer, page: number) {
   return new EmbedBuilder()
     .setColor(COLOR)
     .setTitle("Music queue")
-    .setDescription(`**Now playing**\n${nowText}\n\n**Up next**\n${lines.join("\n") || "Nothing queued"}`)
+    .setDescription(
+      (music.follow
+        ? `🟢 Following <@${music.follow.userId}>'s Spotify; the queue plays after \`/music unfollow\`.\n\n`
+        : "") + `**Now playing**\n${nowText}\n\n**Up next**\n${lines.join("\n") || "Nothing queued"}`
+    )
     .setFooter({
       text: `${totalText} · Loop: ${LOOP_LABEL[music.loop]} · Page ${current}/${pages}`,
     });

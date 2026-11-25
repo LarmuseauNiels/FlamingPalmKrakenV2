@@ -335,6 +335,24 @@ export const TOOL_DEFINITIONS: any[] = [
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "followSpotify",
+      description: "Make the music player play along with what the member is listening to on Spotify (it follows their song changes, pauses and seeks), or stop following. Starting needs the member in a voice channel and Spotify shown as their Discord status. While following, the queue waits and skipping happens in Spotify. Acts immediately, no Confirm button.",
+      parameters: {
+        type: "object",
+        properties: {
+          action: {
+            type: "string",
+            enum: ["start", "stop"],
+            description: "'start' follows the member's own Spotify; 'stop' stops following and lets the queue carry on",
+          },
+        },
+        required: ["action"],
+      },
+    },
+  },
 ];
 
 export const SYSTEM_PROMPT =
@@ -374,6 +392,7 @@ export const SYSTEM_PROMPT =
   "- When a member asks to restart or stop a game server, call the manageGameServer tool (it asks them to confirm with a button).\n" +
   "- Music: when a member asks you to play a song, artist or playlist, call playMusic (they must be in a voice channel; it works from DMs too). " +
   "Use controlMusic to skip, pause, resume, stop, shuffle, clear the queue or remove a song, setMusicVolume for louder/quieter, setMusicLoop for repeating, and getMusicQueue for what's playing or queued. " +
+  "When a member wants the bot to play what they're listening to on Spotify (\"follow my Spotify\"), call followSpotify. " +
   "These act immediately (no Confirm button), so after calling them say it's done. If a tool says the member must join a voice channel, tell them that. " +
   "To remove a song by name, call getMusicQueue first to find its position. You cannot hear the music — only report what the tools tell you.\n\n" +
   "Times: tool results give times in the member's timezone followed by a Discord timestamp tag like <t:1760000000:F>. When you mention a specific time, include that tag — Discord shows it to every reader in their own timezone.\n\n" +

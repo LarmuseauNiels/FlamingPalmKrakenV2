@@ -14,7 +14,7 @@ AI assistant guide for the FlamingPalm Discord bot codebase.
 - Ollama-powered community assistant (gemma4:cloud)
 - Web API with Discord OAuth for a companion website
 - Game server monitoring (Vintage Story + Pelican-managed servers)
-- Voice-channel music player (`/play`, `/music`) backed by yt-dlp + ffmpeg
+- Voice-channel music player (`/play`, `/music`) backed by yt-dlp + ffmpeg, which can follow a member's Spotify
 
 **Stack:** TypeScript · Node.js 21 · Discord.js 14 · Prisma + MySQL · Express · Ollama (gemma4:cloud, OpenAI-compatible API) · CapRover Docker deployment
 
@@ -25,7 +25,7 @@ AI assistant guide for the FlamingPalm Discord bot codebase.
 ```
 FlamingPalmKrakenV2/
 ├── index.ts                  # Bot entry point
-├── deploy-commands.ts        # Registers slash commands with Discord API
+├── deploy-commands.ts        # Manual command registration (the bot also registers on every start)
 ├── captain-definition        # CapRover Docker config (port 80, node:21-alpine)
 ├── tsconfig.json             # TypeScript config (ES2020, Node16, strict: false)
 ├── prisma/
@@ -42,7 +42,7 @@ FlamingPalmKrakenV2/
 │   │   ├── toolHelpers.ts    # parseArgs, formatTime, member/timezone lookups, role checks
 │   │   └── types.ts          # ToolContext, ToolHandler
 │   └── AiConversationStore.ts # Persists AI conversations + pending Confirm buttons (AiConversation table)
-├── events/                   # Discord.js event handlers (8 files)
+├── events/                   # Discord.js event handlers (10 files)
 ├── interactionHandlers/
 │   ├── commands/             # 23 slash command handlers
 │   ├── buttons/              # 5 button interaction handlers
@@ -68,7 +68,8 @@ FlamingPalmKrakenV2/
 │   ├── Music/                # Voice music player — see "Music Player" below
 │   │   ├── MusicPlayer.ts    # GuildMusicPlayer: voice connection, queue, loop, prefetch, auto-leave
 │   │   ├── MusicSource.ts    # yt-dlp lookups (search/URL/playlist) + yt-dlp → ffmpeg PCM stream
-│   │   ├── MusicService.ts   # playForMember() / controllablePlayer() — checks shared by /play, /music and the AI tools
+│   │   ├── MusicService.ts   # playForMember() / followForMember() / controllablePlayer() — checks shared by /play, /music and the AI tools
+│   │   ├── SpotifyFollow.ts  # Plays along with a member's Spotify, read from their Discord presence
 │   │   └── MusicEmbeds.ts    # Now-playing embed + control buttons, queue embed
 │   ├── profile.js            # Profile image generation (legacy JS)
 │   └── ApiFunctions/         # Organized Express route handlers
@@ -177,6 +178,7 @@ const raids = await global.client.prisma.raids.findMany(...);
 | `BUGSNAG_API_KEY` | Bugsnag error tracking key |
 | `LOG_LEVEL` | Logger level: DEBUG, INFO, WARN, ERROR |
 | `DISABLE` | Set to skip startup (optional) |
+| `REGISTER_COMMANDS_ON_START` | `false` to stop the bot overwriting Discord's commands on start, e.g. a local test bot sharing the production app (optional, default on) |
 | `ACTIVITY_ENABLED` | `true` to register the Activity entry point command and show the in-Discord store button (optional, default off). Also adds "Open raid board" links to scheduling DMs/LFG and replaces full menu re-sends on new time suggestions with a short notice |
 | `RAID_REMINDER_MINUTES` | Minutes before a scheduled raid that attendees get the "starts soon" DM (optional, default 30) |
 | `RAID_EXPIRY_DAYS` | Days without activity (sign-up, leave, vote, time suggestion) after which an Open/Scheduling raid expires to Status 4 (optional, default 21) |
@@ -195,7 +197,7 @@ npm run build    # Compile TypeScript → ./bin/
 npm test         # Compile, then run __tests__/*.test.ts with Node's built-in test runner
 npm start        # Apply pending DB migrations (prisma migrate deploy) + run the bot
 npm run migrate  # Apply pending DB migrations only (prisma migrate deploy)
-npm run deploy   # Build + register slash commands with Discord
+npm run deploy   # Build + register slash commands by hand (the bot also does it on every start)
 
 # Activity SPA (separate build, own package.json)
 npm --prefix activity install
@@ -260,14 +262,20 @@ With `discord_channel`, the channel name gets the player count as a suffix (`val
 
 ## Music Player
 
-`/play <query>` joins the caller's voice channel and plays a YouTube search result or a link (YouTube video/playlist, SoundCloud, Bandcamp, anything yt-dlp supports). `/music` has `skip`, `pause`, `resume`, `stop`, `queue`, `nowplaying`, `volume`, `shuffle`, `loop`, `remove` and `clear`. The now-playing message carries `music_<action>` buttons (`buttons/music.ts`).
+`/play <query>` joins the caller's voice channel and plays a YouTube search result or a link (YouTube video/playlist, SoundCloud, Bandcamp, anything yt-dlp supports). `/music` has `skip`, `pause`, `resume`, `stop`, `queue`, `nowplaying`, `volume`, `shuffle`, `loop`, `remove`, `clear`, `follow` and `unfollow`. The now-playing message carries `music_<action>` buttons (`buttons/music.ts`).
 
 - **One player per guild**, in memory only (`GuildMusicPlayer` in `modules/Music/MusicPlayer.ts`) — a restart drops the queue. Only members in the bot's voice channel can change playback; `queue`/`nowplaying` work from anywhere.
 - **Audio path:** `yt-dlp -o -` piped into `ffmpeg` → 48 kHz s16le PCM → `@discordjs/voice` with inline volume, Opus-encoded by `opusscript` (pure JS; no native build on Alpine). Voice E2EE (DAVE) comes from `@snazzah/davey`, bundled with `@discordjs/voice` 0.19+. ffmpeg reading the googlevideo URL directly gets a 403, so keep yt-dlp doing the download.
 - **yt-dlp needs a JS runtime** for YouTube's player challenges; it is run with `--js-runtimes node`. It breaks whenever YouTube changes, so the Docker image installs it from PyPI *after* the commit-SHA `ARG` — every deploy pulls the latest. If music stops working, a redeploy is the first fix.
 - **Gaps between songs:** starting a stream takes yt-dlp ~4–9 s, so the next track's pipeline is started 20 s before the current one ends and parked by pipe backpressure. A track that stops within 3 s without a skip is retried once, then announced as failed and skipped.
 - **Auto-leave:** 5 min after the queue runs out, or 2 min after the last listener leaves (`events/voiceStateUpdate.ts`).
-- **Kraken AI tools:** `playMusic`, `getMusicQueue`, `controlMusic` (skip/pause/resume/stop/shuffle/clear/remove), `setMusicVolume`, `setMusicLoop`. They act immediately (not in `CONFIRMED_TOOLS`) and go through `MusicService`, so the same voice-channel rules apply — they also work from DMs, using the member's voice state on `GUILD_ID`. When asked from a channel other than the player's (e.g. a DM), the player posts a "… — @member via Kraken" notice so listeners see who changed it. Tool output names members by display name, never `<@id>`, because AI replies allow user pings.
+- **Following Spotify** (`/music follow`, `modules/Music/SpotifyFollow.ts`): the player plays whatever the caller is playing on Spotify. No Spotify API or keys: the song comes from the member's Discord presence (the "Listening to Spotify" activity: `syncId`, title, artists, start/end timestamps, album art) via the `GuildPresences` intent and `events/presenceUpdate.ts`. The member must have Spotify connected to Discord with "Display Spotify as your status" on; `/music follow` refuses if no song is visible, so the bot doesn't join to sit idle.
+  - Each new `syncId` is looked up on YouTube (`findSong()`: `ytsearch5` for "first artist - title", then `pickSong()` picks the closest length, penalising live/remix/cover/… versions unless the Spotify title is one) and started with `playNow()`. The embed shows the Spotify title, artists and album art; the link goes to the YouTube source.
+  - **Joining mid-song:** `Track.startedAt` is Spotify's start time; `createTrackStream()` seeks to `now − startedAt + lead` with an output-side ffmpeg `-ss` (the input is a pipe, so ffmpeg decodes and drops up to there). The lead makes up for the stream's start-up delay (~5–10 s): it starts at 5 s and is replaced by the delay measured on the last followed song. `position` includes the offset.
+  - **Mirroring:** Discord drops the activity when Spotify is paused, so an absence lasting 3 s pauses the bot and its return resumes it. A presence for the same song that is more than 12 s from the bot's position (a seek in Spotify) restarts it at Spotify's position. A listener's own pause is left alone. A song with under 5 s left isn't started.
+  - **The queue waits:** while following, `playNext()` takes only what `playNow()` handed it; loop modes are ignored and a queued song that gets cut off goes back to the front. `/play` still queues (the reply says so). Skip is refused (skip in Spotify instead) and the Skip button becomes "Unfollow Spotify" (`music_unfollow`). `/music unfollow` lets the current song play out, then the queue carries on.
+  - Following stops when the followed member leaves the bot's voice channel. Another listener running `/music follow` switches the follow to themselves. One follower per guild, like the player.
+- **Kraken AI tools:** `playMusic`, `getMusicQueue`, `controlMusic` (skip/pause/resume/stop/shuffle/clear/remove), `setMusicVolume`, `setMusicLoop`, `followSpotify` (start/stop). They act immediately (not in `CONFIRMED_TOOLS`) and go through `MusicService`, so the same voice-channel rules apply — they also work from DMs, using the member's voice state on `GUILD_ID`. When asked from a channel other than the player's (e.g. a DM), the player posts a "… — @member via Kraken" notice so listeners see who changed it. Tool output names members by display name, never `<@id>`, because AI replies allow user pings.
 - **Pause while loading:** pausing during the first seconds (player still `Buffering`) sets `pendingPause`, applied when playback starts.
 - **YouTube bot check:** from datacenter IPs (the CapRover server) YouTube answers playback with "Sign in to confirm you're not a bot"; searches still work. Fix with `YTDLP_COOKIES` or `YTDLP_PROXY`. The first time it happens in a process, a hint is posted to the bot log channel. Each yt-dlp run gets its own temp copy of the cookies (yt-dlp rewrites the file on exit), so the exported cookies are never rotated by the bot.
   To export cookies: use a **throwaway** Google account (YouTube may flag it). Open a private/incognito window, log in to YouTube, navigate to `https://www.youtube.com/robots.txt` in that same tab, export the youtube.com cookies with a cookies.txt extension (e.g. "Get cookies.txt LOCALLY"), then close the private window immediately so the browser never rotates that session. Base64 it (`base64 -w0 cookies.txt`, or PowerShell `[Convert]::ToBase64String([IO.File]::ReadAllBytes("cookies.txt"))`) and set it as `YTDLP_COOKIES` in CapRover. Pasting raw cookies into a web form usually turns tabs into spaces; the loader rejects that with an error log. Cookies typically last weeks to months; when the log-channel hint says they expired, export fresh ones.
@@ -357,7 +365,7 @@ await interaction.editReply({ content: '...' });
 ### Adding a New Slash Command
 1. Create `interactionHandlers/commands/my-command.ts`
 2. Export a default object implementing `IHandler` with `data` built using `SlashCommandBuilder`
-3. Run `npm run deploy` to register the command with Discord
+3. Restart the bot: on start, `events/clientReady.ts` calls `registerCommands()` (`utils/commandRegistration.ts`), which bulk-overwrites Discord's commands with the handler files' `data`. `npm run deploy` does the same by hand.
 
 ### Adding a New Button Handler
 1. Create `interactionHandlers/buttons/my-button.ts`
@@ -375,7 +383,7 @@ handler are reported and answered with an ephemeral error message by `interactio
 | File | Purpose |
 |---|---|
 | `index.ts` | Bot startup, Bugsnag init, loads FpgClient |
-| `deploy-commands.ts` | Registers/updates slash commands via Discord REST API |
+| `deploy-commands.ts` | Manual run of `registerCommands()` (`utils/commandRegistration.ts`), which the bot also runs on every start |
 | `components/FpgClient.ts` | Core client: loads all handlers, holds all collections |
 | `components/OllamaAI.ts` | Ollama AI wrapper: ask loop, retries, tool dispatch |
 | `components/ai/toolRegistry.ts` | Every AI tool's handler, checked against the definitions at load |
@@ -433,7 +441,7 @@ Key models and their purpose:
 
 ## Common Pitfalls
 
-1. **Forgetting `npm run deploy`** after adding/changing slash commands — the bot won't see new commands until they're registered with Discord.
+1. **Command changes appear on restart, not on save** — commands are registered when the bot starts (unless `REGISTER_COMMANDS_ON_START=false`, then `npm run deploy` is needed). A local bot run with the production `TOKEN` overwrites production's commands with the local branch's, so set `REGISTER_COMMANDS_ON_START=false` there. Global command changes can take a moment to show in Discord clients.
 2. **Editing `schema.prisma` without `npx prisma generate`** — the Prisma client won't reflect changes.
 3. **Not deferring long interactions** — Discord times out after 3 seconds; always `deferReply` before async DB work.
 4. **Using `console.log` instead of `logger`** — errors won't reach Bugsnag in production.

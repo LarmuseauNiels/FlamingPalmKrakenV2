@@ -125,6 +125,12 @@ export interface Track {
   isLive: boolean;
   /** Discord user ID of whoever queued it. */
   requestedBy: string;
+  /**
+   * Set for songs played while following someone's Spotify: the epoch ms at
+   * which the song's start was (or would have been) playing. Playback joins
+   * the song at `now - startedAt` instead of from the beginning.
+   */
+  startedAt?: number;
 }
 
 export interface ResolveResult {
@@ -136,6 +142,8 @@ export interface ResolveResult {
 /** A running yt-dlp → ffmpeg pipeline producing 48 kHz stereo s16le PCM. */
 export interface TrackStream {
   stream: Readable;
+  /** Where in the track the stream starts, in ms (0 unless it joined mid-song). */
+  offsetMs: number;
   /** yt-dlp's error message if it exited non-zero, else null. */
   failure(): string | null;
   kill(): void;
@@ -240,8 +248,14 @@ function isPrivateIp(ip: string): boolean {
   );
 }
 
-/** Starts streaming a track. The returned stream is raw PCM for @discordjs/voice. */
-export function createTrackStream(track: Track): TrackStream {
+/**
+ * Starts streaming a track. The returned stream is raw PCM for @discordjs/voice.
+ * A track with `startedAt` starts that far in, plus `leadMs` to make up for the
+ * seconds the stream takes to start.
+ */
+export function createTrackStream(track: Track, leadMs = 0): TrackStream {
+  let offsetMs = track.startedAt != null ? Math.max(0, Date.now() - track.startedAt + leadMs) : 0;
+  if (offsetMs < 1_000) offsetMs = 0;
   const ytdlp = spawnYtdlp([
     "--quiet",
     "--no-playlist",
@@ -257,6 +271,8 @@ export function createTrackStream(track: Track): TrackStream {
     [
       "-loglevel", "error",
       "-i", "pipe:0",
+      // An output-side seek: the input is a pipe, so ffmpeg decodes up to here and drops it.
+      ...(offsetMs ? ["-ss", (offsetMs / 1000).toFixed(2)] : []),
       "-vn",
       "-f", "s16le",
       "-ar", "48000",
@@ -299,6 +315,7 @@ export function createTrackStream(track: Track): TrackStream {
 
   return {
     stream: ffmpeg.stdout,
+    offsetMs,
     failure() {
       if (spawnError) return spawnError;
       if (ytdlpExit) return lastError(ytdlpStderr) || `yt-dlp exited with code ${ytdlpExit}`;
@@ -310,6 +327,46 @@ export function createTrackStream(track: Track): TrackStream {
       }
     },
   };
+}
+
+const SEARCH_CANDIDATES = 5;
+/** Versions of a song that sound different; skipped unless the song itself is one. */
+const VARIANT_WORDS = /\b(live|cover|karaoke|instrumental|remix|sped up|slowed|nightcore|8d|reverb|acoustic|extended)\b/i;
+
+/**
+ * Finds a song on YouTube by its title and artists (e.g. what someone is
+ * playing on Spotify). Picks the search result whose length best matches
+ * `durationSec`, so the official audio wins over a music video with an intro.
+ */
+export async function findSong(
+  title: string,
+  artists: string,
+  durationSec: number | null,
+  requestedBy: string
+): Promise<Track | null> {
+  const query = `${artists.split(";")[0].trim()} - ${title}`;
+  const info = await runJson(["-J", "--flat-playlist", "--", `ytsearch${SEARCH_CANDIDATES}:${query}`]);
+  const tracks = (info.entries ?? [])
+    .map((e: any) => toTrack(e, requestedBy))
+    .filter((t: Track | null): t is Track => t !== null && !t.isLive);
+  return pickSong(tracks, title, durationSec);
+}
+
+/** The candidate closest in length, preferring earlier results and non-variant titles. */
+export function pickSong(candidates: Track[], title: string, durationSec: number | null): Track | null {
+  const wantedVariant = VARIANT_WORDS.test(title);
+  let best: Track | null = null;
+  let bestScore = Infinity;
+  candidates.forEach((track, index) => {
+    let score = index * 2;
+    score += durationSec != null && track.duration != null ? Math.abs(track.duration - durationSec) : 15;
+    if (!wantedVariant && VARIANT_WORDS.test(track.title)) score += 60;
+    if (score < bestScore) {
+      best = track;
+      bestScore = score;
+    }
+  });
+  return best;
 }
 
 function runJson(args: string[]): Promise<any> {

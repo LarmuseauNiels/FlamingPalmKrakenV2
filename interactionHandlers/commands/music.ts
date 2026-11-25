@@ -6,7 +6,13 @@ import {
 } from "discord.js";
 import { IHandler } from "../../interfaces/IHandler";
 import { GuildMusicPlayer, LoopMode } from "../../modules/Music/MusicPlayer";
-import { nowPlayingPayload, queueEmbed, trackLink } from "../../modules/Music/MusicEmbeds";
+import { escapeMarkdown, nowPlayingPayload, queueEmbed, trackLink } from "../../modules/Music/MusicEmbeds";
+import { MusicSourceError } from "../../modules/Music/MusicSource";
+import { followForMember, skipBlockedReason } from "../../modules/Music/MusicService";
+import { artistNames } from "../../modules/Music/SpotifyFollow";
+import { createLogger } from "../../utils/logger";
+
+const log = createLogger("MusicCommand");
 
 export default class MusicCommand implements IHandler {
   name = "music";
@@ -64,7 +70,13 @@ export default class MusicCommand implements IHandler {
           o.setName("position").setDescription("Position in /music queue").setRequired(true).setMinValue(1)
         )
     )
-    .addSubcommand((s) => s.setName("clear").setDescription("Remove every upcoming song (keeps the current one)")) as SlashCommandBuilder;
+    .addSubcommand((s) => s.setName("clear").setDescription("Remove every upcoming song (keeps the current one)"))
+    .addSubcommand((s) =>
+      s.setName("follow").setDescription("Play along with what you're listening to on Spotify")
+    )
+    .addSubcommand((s) =>
+      s.setName("unfollow").setDescription("Stop following Spotify; the queue carries on")
+    ) as SlashCommandBuilder;
 
   async execute(interaction: ChatInputCommandInteraction) {
     const sub = interaction.options.getSubcommand();
@@ -72,6 +84,9 @@ export default class MusicCommand implements IHandler {
       await interaction.reply({ content: "Music only works in the server.", ephemeral: true });
       return;
     }
+    // Following can start the player, so it comes before the "nothing is playing" check.
+    if (sub === "follow") return this.follow(interaction);
+
     const music = GuildMusicPlayer.get(interaction.guildId);
     if (!music) {
       await interaction.reply({ content: "Nothing is playing. Use `/play` to start.", ephemeral: true });
@@ -101,6 +116,8 @@ export default class MusicCommand implements IHandler {
     switch (sub) {
       case "skip": {
         if (!music.current) return this.reply(interaction, "Nothing is playing.", true);
+        const blocked = skipBlockedReason(music);
+        if (blocked) return this.reply(interaction, blocked, true);
         const skipped = music.current;
         music.skip();
         return this.reply(interaction, `⏭️ ${who} skipped ${trackLink(skipped)}.`);
@@ -139,6 +156,37 @@ export default class MusicCommand implements IHandler {
         const count = music.clearQueue();
         return this.reply(interaction, `🧹 ${who} cleared ${count} song${count === 1 ? "" : "s"} from the queue.`);
       }
+      case "unfollow": {
+        const follow = music.stopFollowing();
+        if (!follow) return this.reply(interaction, "I'm not following anyone's Spotify.", true);
+        const after = music.current ? "This song plays out, then the queue carries on." : "";
+        return this.reply(interaction, `🚫 ${who} stopped following ${escapeMarkdown(follow.name)}'s Spotify. ${after}`.trim());
+      }
+    }
+  }
+
+  private async follow(interaction: ChatInputCommandInteraction) {
+    const member = interaction.member as GuildMember;
+    if (!member?.voice?.channel) {
+      await interaction.reply({ content: "Join a voice channel first, then try again.", ephemeral: true });
+      return;
+    }
+    await interaction.deferReply();
+    try {
+      const { song, replaced, already } = await followForMember(member, interaction.channel as any);
+      const now = `**${escapeMarkdown(song.title)}** by ${escapeMarkdown(artistNames(song))}`;
+      const content = already
+        ? `🟢 Already following your Spotify — now on ${now}.`
+        : `🟢 Following <@${member.id}>'s Spotify${replaced ? ` instead of ${escapeMarkdown(replaced)}'s` : ""}, starting with ${now}. ` +
+          "Pause, skip or seek in Spotify and I'll keep up (a few seconds behind). `/music unfollow` to stop.";
+      await interaction.editReply({ content, allowedMentions: { parse: [] } });
+    } catch (err) {
+      if (err instanceof MusicSourceError) {
+        await interaction.editReply({ content: `❌ ${err.message}` });
+        return;
+      }
+      log.error("Failed to follow Spotify", err);
+      await interaction.editReply({ content: "❌ Something went wrong following your Spotify." });
     }
   }
 

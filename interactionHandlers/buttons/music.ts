@@ -1,8 +1,10 @@
 import { ButtonInteraction, GuildMember } from "discord.js";
 import { IHandler } from "../../interfaces/IHandler";
 import { GuildMusicPlayer } from "../../modules/Music/MusicPlayer";
+import { skipBlockedReason } from "../../modules/Music/MusicService";
+import { escapeMarkdown } from "../../modules/Music/MusicEmbeds";
 
-/** Buttons on the now-playing message: music_pause / skip / stop / shuffle / loop. */
+/** Buttons on the now-playing message: music_pause / skip / stop / shuffle / loop / unfollow. */
 export default class MusicButton implements IHandler {
   name = "music";
 
@@ -15,6 +17,13 @@ export default class MusicButton implements IHandler {
     }
     if (!music.isListening(interaction.member as GuildMember)) {
       await interaction.reply({ content: `Join <#${music.channelId}> to control the music.`, ephemeral: true });
+      return;
+    }
+
+    // An old message's Skip button, pressed after following started.
+    const blocked = action === "skip" ? skipBlockedReason(music) : null;
+    if (blocked) {
+      await interaction.reply({ content: blocked, ephemeral: true });
       return;
     }
 
@@ -35,6 +44,13 @@ export default class MusicButton implements IHandler {
         break;
       case "loop":
         music.cycleLoop();
+        break;
+      case "unfollow":
+        if (music.follow) {
+          music.stopFollowing(
+            `🚫 ${escapeMarkdown(interaction.user.displayName)} stopped following ${escapeMarkdown(music.follow.name)}'s Spotify.`
+          );
+        }
         break;
     }
   }

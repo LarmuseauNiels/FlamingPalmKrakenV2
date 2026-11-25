@@ -18,7 +18,7 @@ import {
   suggestRaidTimeString,
 } from "./raidTools";
 import { getGameServerStatusString, manageGameServerString, startGameServerString } from "./gameServerTools";
-import { controlMusicString, getMusicQueueString, playMusicString } from "./musicTools";
+import { controlMusicString, followSpotifyString, getMusicQueueString, playMusicString } from "./musicTools";
 import {
   getEventsString,
   getMemberPointsString,
@@ -56,6 +56,7 @@ export const TOOL_HANDLERS: Readonly<Record<string, ToolHandler>> = {
   controlMusic: (args, ctx) => controlMusicString("controlMusic", args, ctx),
   setMusicVolume: (args, ctx) => controlMusicString("setMusicVolume", args, ctx),
   setMusicLoop: (args, ctx) => controlMusicString("setMusicLoop", args, ctx),
+  followSpotify: (args, ctx) => followSpotifyString(args, ctx),
 };
 
 /** Throws if definitions, handlers and Confirm-button tools don't line up. Exported for tests. */

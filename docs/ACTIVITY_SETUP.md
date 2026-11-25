@@ -16,7 +16,7 @@ on top of an API that already works. The storefront itself is thin on purpose.
 | `modules/ApiFunctions/ActivityEndPoints.ts` | `/api/activity/config`, `/api/activity/token`, static hosting of the built SPA at `/` (and `/activity` as a debug alias) |
 | `activity/` | Vite + TypeScript SPA (no framework) |
 | `interactionHandlers/buttons/openStore.ts` | Launches the Activity from a button (`launchActivity()`) |
-| `deploy-commands.ts` | Registers the entry point command when `ACTIVITY_ENABLED=true` |
+| `utils/commandRegistration.ts` | Registers the entry point command when `ACTIVITY_ENABLED=true` (on every bot start, or `npm run deploy`) |
 | `captain-definition` | Builds `activity/dist` and copies it into the runtime image |
 
 New environment variable: **`ACTIVITY_ENABLED`** — set to `true` once Activities
@@ -78,8 +78,8 @@ and a more reliable answer.
    (`/api/activity/images/reward/:id`, `/api/activity/images/avatar/:userId/:hash`).
    They ride on the same root mapping as everything else.
 
-4. Set `ACTIVITY_ENABLED=true` in the CapRover app config and run
-   `npm run deploy` to register the `/shop` entry point command.
+4. Set `ACTIVITY_ENABLED=true` in the CapRover app config; the restart that
+   follows registers the `/shop` entry point command.
 
 ---
 
@@ -149,7 +149,7 @@ a short notice with this link plus a **Vote here instead** button
 - [ ] `GET /` serves the SPA (not `{"uptime": …}`) and `GET /health` returns uptime
 - [ ] `GET /activity/` serves the same SPA (debug alias)
 - [ ] `/store` shows the "Open in Discord" button when `ACTIVITY_ENABLED=true`
-- [ ] The app launcher lists `/shop` after `npm run deploy`
+- [ ] The app launcher lists `/shop` after the bot restarts
 - [ ] Opening the Activity reaches the store grid without a CSP error in console
 - [ ] Balance and stock are correct; redeeming deducts points and posts to the
       purchase channel, exactly as the website does

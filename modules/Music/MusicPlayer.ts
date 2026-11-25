@@ -27,7 +27,8 @@ import {
   createTrackStream,
   friendlyError,
 } from "./MusicSource";
-import { endedPayload, escapeMarkdown, nowPlayingPayload } from "./MusicEmbeds";
+import { endedPayload, escapeMarkdown, followWaitingPayload, nowPlayingPayload } from "./MusicEmbeds";
+import type { SpotifyFollow } from "./SpotifyFollow";
 
 const log = createLogger("MusicPlayer");
 
@@ -47,6 +48,12 @@ const FAILED_START_MS = 3_000;
  * backpressure keeps it parked after the first few KB.
  */
 const PREFETCH_MS = 20_000;
+/**
+ * A followed Spotify song starts this far past Spotify's position, so it is in
+ * step once yt-dlp's start-up delay is over. Replaced by the last measured delay.
+ */
+const DEFAULT_FOLLOW_LEAD_MS = 5_000;
+const MAX_FOLLOW_LEAD_MS = 12_000;
 
 const players = new Map<string, GuildMusicPlayer>();
 
@@ -57,6 +64,8 @@ export class GuildMusicPlayer {
   current: Track | null = null;
   loop: LoopMode = "off";
   volume = DEFAULT_VOLUME;
+  /** Set while following someone's Spotify; the queue waits until it's cleared. */
+  follow: SpotifyFollow | null = null;
 
   private readonly connection: VoiceConnection;
   private readonly player: AudioPlayer;
@@ -64,6 +73,11 @@ export class GuildMusicPlayer {
   private resource: AudioResource<Track> | null = null;
   private stream: TrackStream | null = null;
   private prefetched: { track: Track; stream: TrackStream } | null = null;
+  /** Played next instead of the queue's head (see playNow()). */
+  private pendingNow: Track | null = null;
+  private followLeadMs = DEFAULT_FOLLOW_LEAD_MS;
+  /** When the current followed track's stream was started, until it plays. */
+  private followStreamStartedAt: number | null = null;
   private readonly prefetchTimer: NodeJS.Timeout;
   private skipping = false;
   private trackErrored = false;
@@ -115,6 +129,7 @@ export class GuildMusicPlayer {
     if (!music) return;
     const relevant = [oldState.channelId, newState.channelId].includes(music.channelId);
     if (relevant) music.checkAlone();
+    music.checkFollowedListening();
   }
 
   private constructor(connection: VoiceConnection, textChannel: GuildTextBasedChannel) {
@@ -128,6 +143,11 @@ export class GuildMusicPlayer {
     this.prefetchTimer = setInterval(() => this.maybePrefetch(), 2_000);
 
     this.player.on("stateChange", (oldState, newState) => {
+      if (newState.status === AudioPlayerStatus.Playing && this.followStreamStartedAt !== null) {
+        const lag = Date.now() - this.followStreamStartedAt;
+        this.followLeadMs = Math.min(MAX_FOLLOW_LEAD_MS, Math.max(0, lag));
+        this.followStreamStartedAt = null;
+      }
       if (newState.status === AudioPlayerStatus.Playing && this.pendingPause) {
         this.pendingPause = false;
         this.player.pause(true);
@@ -183,9 +203,15 @@ export class GuildMusicPlayer {
     return this.pendingPause || this.player.state.status === AudioPlayerStatus.Paused;
   }
 
+  /** Still starting the current track's stream. */
+  get loading(): boolean {
+    return this.player.state.status === AudioPlayerStatus.Buffering;
+  }
+
   /** Milliseconds into the current track. */
   get position(): number {
-    return this.resource?.playbackDuration ?? 0;
+    if (!this.resource) return 0;
+    return this.resource.playbackDuration + (this.stream?.offsetMs ?? 0);
   }
 
   /** Whether `member` is in the bot's voice channel (and may control playback). */
@@ -205,6 +231,53 @@ export class GuildMusicPlayer {
     else if (moved) this.updateMessage(nowPlayingPayload(this), "repost");
     else this.refreshNowPlaying();
     return added.length;
+  }
+
+  /**
+   * Plays `track` right away, cutting off the current one. Used when following
+   * Spotify; a queued song that gets cut off goes back to the front of the queue.
+   */
+  playNow(track: Track) {
+    if (this.destroyed) return;
+    this.clearIdleTimer();
+    if (this.current && this.current.startedAt == null) this.queue.unshift(this.current);
+    this.pendingNow = track;
+    if (this.current && this.player.state.status !== AudioPlayerStatus.Idle) {
+      this.skipping = true;
+      // Triggers the Idle transition, which plays pendingNow.
+      this.player.stop(true);
+    } else {
+      this.playNext();
+    }
+  }
+
+  /** Starts following `follow`'s member, replacing anyone followed before. */
+  startFollowing(follow: SpotifyFollow) {
+    this.follow?.dispose();
+    this.follow = follow;
+    this.dropPrefetch();
+    if (this.current) {
+      this.refreshNowPlaying();
+    } else {
+      this.updateMessage(followWaitingPayload(this), "repost");
+      // Leaves if their song never shows up; playNow() clears it.
+      this.startIdleTimer();
+    }
+  }
+
+  /**
+   * Stops following; the current song plays out, then the queue carries on.
+   * Returns who was followed, or null if nobody was.
+   */
+  stopFollowing(notice?: string): SpotifyFollow | null {
+    const follow = this.follow;
+    if (!follow) return null;
+    follow.dispose();
+    this.follow = null;
+    if (notice) this.announce(notice);
+    if (this.current) this.refreshNowPlaying();
+    else this.playNext();
+    return follow;
   }
 
   skip() {
@@ -289,6 +362,9 @@ export class GuildMusicPlayer {
     players.delete(this.guildId);
     this.clearIdleTimer();
     this.clearAloneTimer();
+    this.follow?.dispose();
+    this.follow = null;
+    this.pendingNow = null;
     clearInterval(this.prefetchTimer);
     this.dropPrefetch();
     this.stream?.kill();
@@ -333,7 +409,8 @@ export class GuildMusicPlayer {
     this.stream = null;
 
     const previous = this.current;
-    if (previous && !previousFailed) {
+    // While following Spotify, Spotify decides what's next; loop modes wait.
+    if (previous && !previousFailed && !this.follow && !this.pendingNow) {
       // Looping a track survives its natural end but not a skip.
       if (this.loop === "track" && !this.skipping) this.queue.unshift(previous);
       else if (this.loop === "queue") this.queue.push(previous);
@@ -342,11 +419,15 @@ export class GuildMusicPlayer {
     this.trackErrored = false;
     this.retriedCurrent = false;
 
-    const next = this.queue.shift();
+    const next = this.pendingNow ?? (this.follow ? undefined : this.queue.shift());
+    this.pendingNow = null;
     if (!next) {
       this.current = null;
       this.resource = null;
-      this.updateMessage(endedPayload("Queue finished. Use `/play` to add more."), "edit");
+      this.updateMessage(
+        this.follow ? followWaitingPayload(this) : endedPayload("Queue finished. Use `/play` to add more."),
+        "edit"
+      );
       this.startIdleTimer();
       return;
     }
@@ -368,8 +449,9 @@ export class GuildMusicPlayer {
     } else {
       // A prefetch for some other track is stale now, unless this is a retry.
       if (prefetchedThis || !fresh) this.dropPrefetch();
-      this.stream = createTrackStream(next);
+      this.stream = createTrackStream(next, next.startedAt != null ? this.followLeadMs : 0);
     }
+    this.followStreamStartedAt = next.startedAt != null ? Date.now() : null;
     this.resource = createAudioResource(this.stream.stream, {
       inputType: StreamType.Raw,
       inlineVolume: true,
@@ -381,6 +463,7 @@ export class GuildMusicPlayer {
 
   /** The track playNext() would pick if the current one ended now. */
   private upcoming(): Track | null {
+    if (this.follow) return null;
     if (this.loop === "track" && this.current) return this.current;
     return this.queue[0] ?? (this.loop === "queue" ? this.current : null);
   }
@@ -436,6 +519,16 @@ export class GuildMusicPlayer {
     this.textChannel
       .send({ content, allowedMentions: { parse: [] } })
       .catch((err) => log.warn(`Couldn't send music notice: ${err?.message ?? err}`));
+  }
+
+  /** Stops following when the followed member is no longer in the bot's channel. */
+  private checkFollowedListening() {
+    const follow = this.follow;
+    if (!follow) return;
+    const guild = global.client.guilds.cache.get(this.guildId);
+    const channelId = guild?.members.cache.get(follow.userId)?.voice.channelId ?? null;
+    if (channelId && channelId === this.channelId) return;
+    this.stopFollowing(`👋 ${escapeMarkdown(follow.name)} left the voice channel, so I stopped following their Spotify.`);
   }
 
   private checkAlone() {

@@ -12,7 +12,7 @@
 
 - [ ] **Migration applied.** `i_*` tables exist (`SHOW TABLES LIKE 'i\_%';` → 7 tables).
       Deploys auto-run it via `npm start` → `prisma/migrate-deploy.js`.
-- [ ] **Commands registered.** Run `npm run deploy`. Only **`/island`** should
+- [ ] **Commands registered.** The bot registers them on start (or `npm run deploy`). Only **`/island`** should
       register (no `/build`, `/upgrade`, `/rush`, `/train` — those are buttons).
 - [ ] **Bot online**, logs show the `island` command + `islander` button/select/modal
       handlers loaded with no errors.

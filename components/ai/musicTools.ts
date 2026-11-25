@@ -3,7 +3,13 @@ import { createLogger } from "../../utils/logger";
 import { GuildMember, GuildTextBasedChannel } from "discord.js";
 import { GuildMusicPlayer, LoopMode } from "../../modules/Music/MusicPlayer";
 import { MusicSourceError, Track } from "../../modules/Music/MusicSource";
-import { controllablePlayer, playForMember } from "../../modules/Music/MusicService";
+import {
+  controllablePlayer,
+  followForMember,
+  playForMember,
+  skipBlockedReason,
+} from "../../modules/Music/MusicService";
+import { artistNames } from "../../modules/Music/SpotifyFollow";
 import { escapeMarkdown, formatDuration } from "../../modules/Music/MusicEmbeds";
 import { ToolContext } from "./types";
 import { getGuildMember, memberName, parseArgs } from "./toolHelpers";
@@ -63,6 +69,9 @@ export async function playMusicString(rawArgs: string | object, ctx: ToolContext
       : `🎵 ${result.startedNow ? "Playing" : "Queued"} **${escapeMarkdown(result.added[0].title)}**`;
     announceMusicChange(result.music, ctx, notice);
     log.info(`User ${ctx.authorId} played "${query}" via Kraken AI`);
+    if (result.following) {
+      text += ` The player is following ${result.following}'s Spotify, so the queue only plays after they stop following (followSpotify with action "stop").`;
+    }
     return text + ` A now-playing message with control buttons is in <#${result.music.textChannelId}>.`;
   } catch (err) {
     if (err instanceof MusicSourceError) return `Couldn't play that: ${err.message}`;
@@ -83,6 +92,9 @@ export function getMusicQueueString(): string {
   let text = `${music.paused ? "Paused" : "Now playing"} in <#${music.channelId}>: ${describeTrack(current)}, ` +
     `${elapsed} in, requested by ${memberName(current.requestedBy)}.\n`;
   text += `Volume ${music.volume}%, loop: ${music.loop}.\n`;
+  if (music.follow) {
+    text += `Following ${music.follow.name}'s Spotify: songs come from what they play there; the queue below waits until the follow stops.\n`;
+  }
   if (music.queue.length === 0) return text + "Nothing queued after it.";
   const shown = music.queue.slice(0, 15);
   text += `Up next (${music.queue.length} total):\n`;
@@ -125,6 +137,8 @@ export async function controlMusicString(tool: string, rawArgs: string | object,
       case "skip": {
         const skipped = music.current;
         if (!skipped) return "Nothing is playing to skip.";
+        const blocked = skipBlockedReason(music);
+        if (blocked) return `Can't skip: ${blocked.replace("`/music unfollow`", 'followSpotify with action "stop"')}`;
         // Mirrors playNext(): a skip ignores track-loop; queue-loop re-adds the skipped song at the end.
         const next = music.queue[0] ?? (music.loop === "queue" ? skipped : null);
         music.skip();
@@ -165,5 +179,47 @@ export async function controlMusicString(tool: string, rawArgs: string | object,
   } catch (err) {
     log.error(`${tool} tool failed:`, err);
     return "Something went wrong controlling the music. Please try again later.";
+  }
+}
+
+/** followSpotify: start or stop playing along with the member's Spotify. */
+export async function followSpotifyString(rawArgs: string | object, ctx: ToolContext): Promise<string> {
+  const args = parseArgs(rawArgs) ?? {};
+  try {
+    const member = await getGuildMember(ctx.authorId);
+    if (!member) return "The member is not on the FlamingPalm server.";
+
+    if (args.action === "stop") {
+      const access = controllablePlayer(member);
+      if ("error" in access) return `Can't do that: ${access.error.replace("Use `/play` to start.", "")}`.trim();
+      const follow = access.music.stopFollowing();
+      if (!follow) return "The player isn't following anyone's Spotify.";
+      announceMusicChange(access.music, ctx, `🚫 Stopped following **${escapeMarkdown(follow.name)}**'s Spotify`);
+      log.info(`User ${ctx.authorId} stopped following ${follow.userId}'s Spotify via Kraken AI`);
+      return `Stopped following ${follow.name}'s Spotify. The current song plays out, then the queue (${access.music.queue.length} songs) carries on.`;
+    }
+    if (args.action !== "start") return 'Unknown action. Use "start" or "stop".';
+
+    if (!member.voice.channel) {
+      return "The member is not in a voice channel. Tell them to join one on the server first, then ask again.";
+    }
+    let textChannel: GuildTextBasedChannel | null = null;
+    if (!ctx.isDM && ctx.channelId) {
+      const channel: any = global.client.channels.cache.get(ctx.channelId);
+      if (channel?.guildId === member.guild.id && channel.isTextBased?.()) textChannel = channel;
+    }
+    const { music, song, replaced, already } = await followForMember(member, textChannel);
+    const now = `"${song.title}" by ${artistNames(song)}`;
+    if (already) return `Already following their Spotify; they're on ${now}.`;
+    announceMusicChange(music, ctx, `🟢 Following **${escapeMarkdown(member.displayName)}**'s Spotify`);
+    log.info(`User ${ctx.authorId} followed their Spotify via Kraken AI`);
+    return (
+      `Now following their Spotify in <#${music.channelId}>${replaced ? ` (instead of ${replaced}'s)` : ""}, starting with ${now}. ` +
+      "Pausing, skipping or seeking in Spotify is mirrored, a few seconds behind. It stops when they leave the voice channel."
+    );
+  } catch (err) {
+    if (err instanceof MusicSourceError) return `Couldn't follow their Spotify: ${err.message}`;
+    log.error("followSpotify tool failed:", err);
+    return "Something went wrong following their Spotify. Please try again later.";
   }
 }
