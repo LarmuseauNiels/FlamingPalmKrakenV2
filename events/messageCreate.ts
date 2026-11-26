@@ -32,7 +32,7 @@ export default class messageCreate implements IEvent {
       await this.handleAiMessage(message);
     } catch (error) {
       log.error("Error handling AI message:", error);
-      message.reply("Sorry, I encountered an error processing your request.").catch((e) => log.error("Failed to reply with error message:", e));
+      message.reply("Something broke in my tentacles. Not your fault (probably) — try again in a bit.").catch((e) => log.error("Failed to reply with error message:", e));
     }
   }
 
@@ -74,7 +74,7 @@ export default class messageCreate implements IEvent {
     if (!question) question = "(The member mentioned you without saying anything else.)";
 
     if (membersAwaitingAnswer.has(message.author.id)) {
-      await message.reply("I'm still working on your previous message — one at a time, please!");
+      await message.reply("I'm still chewing on your last message. I have eight arms, not eight brains — one at a time.");
       return;
     }
     membersAwaitingAnswer.add(message.author.id);
@@ -103,7 +103,7 @@ export default class messageCreate implements IEvent {
 
     if (!result.response) {
       log.error("Empty or invalid response from Ollama AI");
-      await message.reply("I'm sorry, I couldn't process your request properly.");
+      await message.reply("I opened my mouth and nothing came out. Embarrassing. Try asking again?");
       return;
     }
 

@@ -189,7 +189,7 @@ export class OllamaAI {
         if (!responseMessage.tool_calls || responseMessage.tool_calls.length === 0) {
           // No more tool calls — return the final text response
           return {
-            response: responseMessage.content || "I'm sorry, I generated a response but couldn't format it as text.",
+            response: responseMessage.content || "I had an answer, I swear, but it came out as pure sea gibberish. Try again?",
             messages: conversation(),
             pendingActions: toolCtx.pendingActions,
           };
@@ -233,7 +233,7 @@ export class OllamaAI {
 
         log.error("Error in Ollama ask method:", error);
         return {
-          response: "Sorry, I encountered an error while processing your request.",
+          response: "My brain just hit a reef. Give it a moment and try again.",
           messages: conversation(),
           pendingActions: [],
         };
@@ -241,7 +241,7 @@ export class OllamaAI {
     }
 
     return {
-      response: "Sorry, I reached the maximum number of tool calls without getting a final answer. Please try rephrasing your question.",
+      response: "I went down a rabbit hole of lookups and never came back out with an answer. Try asking that a different way?",
       messages: conversation(),
       pendingActions: [],
     };
