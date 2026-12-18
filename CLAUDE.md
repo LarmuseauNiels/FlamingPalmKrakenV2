@@ -16,7 +16,7 @@ AI assistant guide for the FlamingPalm Discord bot codebase.
 - Game server monitoring (Vintage Story + Pelican-managed servers)
 - Voice-channel music player (`/play`, `/music`) backed by yt-dlp + ffmpeg, which can follow a member's Spotify
 
-**Stack:** TypeScript · Node.js 21 · Discord.js 14 · Prisma + MySQL · Express · Ollama (gemma4:cloud, OpenAI-compatible API) · CapRover Docker deployment
+**Stack:** TypeScript 7 · Node.js 24 · Discord.js 14 · Prisma 6 + MySQL · Express · Ollama (gemma4:cloud, OpenAI-compatible API) · CapRover Docker deployment
 
 ---
 
@@ -26,8 +26,8 @@ AI assistant guide for the FlamingPalm Discord bot codebase.
 FlamingPalmKrakenV2/
 ├── index.ts                  # Bot entry point
 ├── deploy-commands.ts        # Manual command registration (the bot also registers on every start)
-├── captain-definition        # CapRover Docker config (port 80, node:21-alpine)
-├── tsconfig.json             # TypeScript config (ES2020, Node16, strict: false)
+├── captain-definition        # CapRover Docker config (port 80, node:24-alpine)
+├── tsconfig.json             # TypeScript config (ES2020, Node16, strict)
 ├── prisma/
 │   ├── schema.prisma         # MySQL schema (25+ models)
 │   └── migrations/           # Prisma migration history
@@ -154,7 +154,7 @@ const raids = await global.client.prisma.raids.findMany(...);
 ## Development Workflow
 
 ### Prerequisites
-- Node.js 21
+- Node.js 24 (what the Docker image runs; openai 7 needs at least Node 22)
 - MySQL database
 - Copy `.env.example` → `.env` and fill required variables
 
@@ -226,6 +226,14 @@ npx prisma studio         # Open Prisma Studio GUI
 ```
 
 Always run `npx prisma generate` after editing `prisma/schema.prisma`.
+
+Prisma is on **6.x** with the classic `prisma-client-js` generator and the
+`linux-musl-openssl-3.0.x` binary target for the Alpine image. Prisma 7 is not
+adopted: it removes `url` from the schema's `datasource` (moves it to
+`prisma.config.ts`) and requires a driver adapter (`@prisma/adapter-mariadb`)
+passed to `new PrismaClient()`. Raw queries (`$queryRaw`) return typed values:
+`COUNT(*)` as `bigint`, `DECIMAL` as `Prisma.Decimal`, `DATE`/`DATETIME` as
+`Date` — serialise with `jsonify()` (`ApiFunctions/Helpers.ts`), not `res.json`.
 
 ### Deployment
 The project deploys via **CapRover** using the `captain-definition` file. The Docker image:

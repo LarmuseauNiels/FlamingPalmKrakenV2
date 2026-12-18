@@ -33,9 +33,9 @@ global.client.login(process.env.TOKEN).catch((err) => {
   process.exit(1);
 });
 
-// Prisma 4 calls process.exit("SIGTERM") when nothing else handles the signal,
-// which Node 20+ rejects with a TypeError, so shut down cleanly ourselves.
-// `on`, not `once`: Prisma only skips its exit while another listener remains.
+// Shut down cleanly ourselves: destroy the Discord client and disconnect Prisma
+// before exiting. (Prisma 4 also installed its own signal handler that crashed
+// on Node 20+; Prisma 5 and later no longer register one.)
 let shuttingDown = false;
 for (const signal of ["SIGTERM", "SIGINT"]) {
   process.on(signal, async () => {

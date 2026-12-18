@@ -13,42 +13,42 @@
   "author": "Niels Larmuseau",
   "license": "ISC",
   "dependencies": {
-    "@bugsnag/js": "^7.20.2",
-    "@bugsnag/plugin-express": "^7.19.0",
+    "@bugsnag/js": "^9.1.0",
+    "@bugsnag/plugin-express": "^9.1.0",
     "@discordjs/voice": "^0.19.2",
-    "@napi-rs/canvas": "^0.1.29",
-    "@prisma/client": "^4.12.0",
-    "@types/passport": "^1.0.12",
-    "axios": "1.21.1",
-    "cors": "^2.8.5",
-    "discord.js": "^14.25.1",
-    "dotenv": "^17.2.3",
-    "express": "^4.22.2",
-    "gamedig": "^5.3.2",
-    "jsonwebtoken": "^9.0.0",
-    "moment-timezone": "^0.5.45",
-    "node-cron": "^3.0.0",
-    "openai": "^6.34.0",
+    "@napi-rs/canvas": "^1.2.1",
+    "@prisma/client": "^6.19.3",
+    "@types/passport": "^1.0.17",
+    "axios": "1.22.0",
+    "cors": "^2.8.6",
+    "discord.js": "^14.28.1",
+    "dotenv": "^18.0.10",
+    "express": "^4.22.3",
+    "gamedig": "^5.3.3",
+    "jsonwebtoken": "^9.0.3",
+    "moment-timezone": "^0.5.48",
+    "node-cron": "^4.6.0",
+    "openai": "^7.77.0",
     "opusscript": "^0.1.1",
     "passport": "^0.7.0",
     "passport-discord-auth": "^1.2.0",
-    "prisma": "^4.12.0",
-    "ws": "^8.22.0"
+    "prisma": "^6.19.3",
+    "ws": "^8.23.3"
   },
   "overrides": {
     "fast-xml-parser": "^5.12.1",
-    "undici": "^6.29.1",
-    "formdata-node": "^6.0.3"
+    "@prisma/config": {
+      "effect": "^3.22.5",
+      "deepmerge-ts": "^8.0.2"
+    }
   },
   "devDependencies": {
-    "@types/cors": "^2.8.13",
-    "@types/express": "^4.17.17",
+    "@types/cors": "^2.8.19",
+    "@types/express": "^4.17.25",
     "@types/gamedig": "^5.0.3",
     "@types/jsonwebtoken": "^9.0.10",
-    "@types/node": "^18.15.5",
-    "@types/node-cron": "^3.0.11",
-    "prettier": "2.7.1",
-    "ts-node": "^10.9.1",
-    "typescript": "^5.0.2"
+    "@types/node": "^24.19.5",
+    "prettier": "^3.10.3",
+    "typescript": "^7.1.2"
   }
 }

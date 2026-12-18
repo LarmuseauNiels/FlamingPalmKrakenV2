@@ -645,12 +645,15 @@ Intended for admin dashboards / activity graphs.
 
 ```json
 [
-  { "date": "2026-01-15", "activity": 47 },
-  { "date": "2026-01-16", "activity": 12 }
+  { "date": "2026-01-15T00:00:00.000Z", "activity": 47 },
+  { "date": "2026-01-16T00:00:00.000Z", "activity": 12 }
 ]
 ```
 
 `activity` is the number of `VoiceConnected` log entries for that day.
+`date` is the MySQL `DATE` as Prisma returns it from `$queryRaw`: a `Date`,
+serialised as an ISO timestamp at UTC midnight of that (database-session) day.
+Read the day with `toISOString().slice(0, 10)`, not local-time getters.
 
 ---
 
