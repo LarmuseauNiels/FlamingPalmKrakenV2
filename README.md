@@ -16,19 +16,19 @@ A Discord bot for the FlamingPalm gaming community, providing raid scheduling, a
 
 ## Stack
 
-- **Runtime:** Node.js 21
-- **Language:** TypeScript (ES2020)
+- **Runtime:** Node.js 24
+- **Language:** TypeScript 7 (ES2020 target, strict)
 - **Discord:** Discord.js 14
-- **Database:** MySQL via Prisma ORM
+- **Database:** MySQL via Prisma ORM 6
 - **Web:** Express + Passport (Discord OAuth) + JWT
 - **AI:** Ollama (gemma4:cloud, OpenAI-compatible API)
 - **Image Generation:** @napi-rs/canvas
-- **Deployment:** CapRover (Docker, node:21-alpine)
+- **Deployment:** CapRover (Docker, node:24-alpine)
 - **Error Tracking:** Bugsnag
 
 ## Prerequisites
 
-- Node.js 21
+- Node.js 24 (what the Docker image runs; openai 7 needs at least Node 22)
 - MySQL database
 - `ffmpeg` and [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) on `PATH` for the music player (the Docker image installs both)
 
@@ -180,7 +180,7 @@ logger.error('Something failed', error);
 
 ## Deployment
 
-The project deploys via **CapRover** using the `captain-definition` file. The Docker image uses `node:21-alpine`, installs Manrope fonts, compiles TypeScript, and exposes port 80 for the web API.
+The project deploys via **CapRover** using the `captain-definition` file. The Docker image uses `node:24-alpine`, installs Manrope fonts, generates the Prisma client, compiles TypeScript, and exposes port 80 for the web API.
 
 ## CI/CD
 
