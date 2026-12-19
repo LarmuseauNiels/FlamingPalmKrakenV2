@@ -1,5 +1,5 @@
 import type { Express } from "express";
-import { authenticateToken, jsonify, authUser } from "./Helpers";
+import { authenticateToken, jsonify, authUser, currentMember } from "./Helpers";
 import type { DashBoardModel } from "./ViewModels/dash-board-model";
 import { RaidModule } from "../../modules/RaidModule";
 import { createLogger } from "../../utils/logger";
@@ -13,8 +13,17 @@ const log = createLogger("MemberEndPoints");
 export function memberEndPoints(app: Express) {
   let apiPrefix = "/members/";
 
+  // The token's claims, with isAdmin replaced by the live ADMIN_IDS answer
+  // (the claim can be stale, or missing on tokens signed before it existed).
   app.post(apiPrefix + "profile", authenticateToken, function (req, res) {
-    res.send(jsonify(req.user));
+    const user = authUser(req);
+    res.send(jsonify({ ...user, isAdmin: currentMember(user).isAdmin }));
+  });
+
+  // GET /members/me — who the token belongs to and whether they are an admin
+  // *now*. The website asks this to show or hide its admin area.
+  app.get(apiPrefix + "me", authenticateToken, function (req, res) {
+    res.send(jsonify(currentMember(authUser(req))));
   });
 
   app.get(
