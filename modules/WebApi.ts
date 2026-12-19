@@ -4,17 +4,9 @@ import { createLogger } from "../utils/logger";
 const log = createLogger("WebApi");
 import cors from "cors";
 import passport from "passport";
-import { legacyEndPoints } from "./ApiFunctions/LegacyEndPoints";
 import { jsonify, signAuthToken, type AuthProfile } from "./ApiFunctions/Helpers";
-import { memberEndPoints } from "./ApiFunctions/MemberEndPoints";
-import { profileEndPoints } from "./ApiFunctions/ProfileEndPoints";
-import { shopEndPoints } from "./ApiFunctions/ShopEndPoints";
 import bodyParser from "body-parser";
-import { adminEndPoints } from "./ApiFunctions/AdminEndPoints";
-import { raidEndPoints } from "./ApiFunctions/RaidEndPoints";
-import { raidBoardEndPoints } from "./ApiFunctions/RaidBoardEndPoints";
-import { gameServerEndPoints } from "./ApiFunctions/GameServerEndPoints";
-import { activityEndPoints } from "./ApiFunctions/ActivityEndPoints";
+import { registerApiEndPoints } from "./ApiFunctions/Routes";
 import { forwardAsyncErrors } from "./WebApiAsyncErrors";
 import { Strategy as DiscordStrategy } from "passport-discord-auth";
 const app = express();
@@ -88,15 +80,7 @@ export class WebApi {
       res.send(jsonify({ uptime: process.uptime() }));
     });
 
-    legacyEndPoints(app);
-    memberEndPoints(app);
-    profileEndPoints(app);
-    shopEndPoints(app);
-    adminEndPoints(app);
-    raidEndPoints(app);
-    raidBoardEndPoints(app);
-    gameServerEndPoints(app);
-    activityEndPoints(app);
+    registerApiEndPoints(app);
 
     // Bugsnag's handler must come first: it reports with request context and
     // passes the error on with next(err). Ours ends the chain, so when it ran
