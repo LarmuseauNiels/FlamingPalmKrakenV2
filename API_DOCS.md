@@ -40,9 +40,18 @@ JWT payload:
 {
   "id": "<discord-user-id>",
   "username": "<discord-username>",
-  "avatar": "<avatar-hash>"
+  "avatar": "<avatar-hash>",
+  "isAdmin": false
 }
 ```
+
+Both the website's `/login` token and the Activity's `/api/activity/token`
+token are built by `buildAuthPayload()` (`ApiFunctions/Helpers.ts`), so they
+carry the same fields. `isAdmin` says whether the member was in `ADMIN_IDS`
+**when the token was signed**. It is a UI hint only: it can be up to 30 days
+stale, and tokens signed before it was added don't have it. The server never
+authorizes on it (see [Admin Access](#admin-access)); clients that need the
+current answer call [`GET /members/me`](#get-membersme).
 
 Only users who are members of the configured Discord guild (`GUILD_ID`) can
 log in. Non-members receive a `null` profile and are denied a token.
@@ -62,8 +71,16 @@ through Discord's proxy, so it needs no entry.
 
 Admin endpoints require the authenticated user's Discord ID to appear in the
 `ADMIN_IDS` environment variable (a comma-separated list of Discord snowflake
-IDs). Requests that pass JWT validation but fail the admin check receive
-`403 Forbidden`.
+IDs). The list is read on every request (`isAdminId()`), so removing an ID takes
+effect immediately, whatever the member's token claims. Requests that pass JWT
+validation but fail the admin check receive `403 Forbidden`.
+
+Admin-only routes: every route under `/admin/`, plus `POST /members/raids/:id/close`
+and `GET /profileTester`. `__tests__/adminRoutes.test.ts` registers the real route
+table and fails if any of them doesn't run `authenticateAdmin`, or if another route
+starts using it without being added to that list. Game server power
+(`POST /members/servers/:id/power`) is not an `ADMIN_IDS` check: it uses Discord
+permissions/roles (see that endpoint).
 
 ---
 
@@ -93,9 +110,38 @@ IDs). Requests that pass JWT validation but fail the admin check receive
 
 Base prefix: `/members/`
 
+#### `GET /members/me`
+
+Who the token belongs to, and whether they are an admin **now**. `isAdmin` is
+computed from `ADMIN_IDS` at request time, not read from the token, so it is
+right for old tokens without the claim and for members added to or removed from
+`ADMIN_IDS` since they signed in. The website calls this to show or hide its
+admin area.
+
+- **Auth:** Required
+- **Response:**
+
+```json
+{
+  "id": "534686392589221898",
+  "username": "Kraken",
+  "avatar": "cb24eca24fbf24e075d2eca04102e070",
+  "isAdmin": true
+}
+```
+
+`username` and `avatar` come from the token (as they were at sign-in); `avatar`
+is `null` when the member has none.
+
+- **Error responses:** `401` — missing, invalid or expired token
+
+---
+
 #### `POST /members/profile`
 
-Returns the authenticated user's JWT payload (their basic Discord identity).
+Returns the authenticated user's JWT payload (their basic Discord identity),
+including `iat`/`exp`. `isAdmin` is replaced by the live `ADMIN_IDS` answer, as
+in `GET /members/me`.
 
 - **Auth:** Required
 - **Body:** _(none)_
@@ -105,7 +151,10 @@ Returns the authenticated user's JWT payload (their basic Discord identity).
 {
   "id": "534686392589221898",
   "username": "Kraken",
-  "avatar": "cb24eca24fbf24e075d2eca04102e070"
+  "avatar": "cb24eca24fbf24e075d2eca04102e070",
+  "isAdmin": false,
+  "iat": 1765000000,
+  "exp": 1767592000
 }
 ```
 
@@ -608,15 +657,15 @@ Each badge unlocks after more than 5 grants of its achievement: `party5`
 
 Base prefix: `/admin/`
 
-> **Admin auth vs regular auth:** Most admin endpoints use a stricter
-> `authenticateAdmin` check. This requires a valid JWT **and** the
-> authenticated user's Discord ID must be present in the `ADMIN_IDS`
-> environment variable (comma-separated list of snowflake IDs).
-> Non-admin authenticated users receive `403`.
+> **Admin auth:** every endpoint under `/admin/` uses `authenticateAdmin`.
+> This requires a valid JWT **and** the authenticated user's Discord ID must be
+> present in the `ADMIN_IDS` environment variable (comma-separated list of
+> snowflake IDs), checked at request time. Non-admin authenticated users
+> receive `403`. (`/admin/yearOverview` used to accept any member's token.)
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| `GET` | `/admin/yearOverview` | JWT | Voice-activity overview for the current year |
+| `GET` | `/admin/yearOverview` | Admin | Voice-activity overview for the current year |
 | `GET` | `/admin/stats` | Admin | Dashboard summary counts |
 | `GET` | `/admin/shopItems` | Admin | List all shop items with stock |
 | `POST` | `/admin/shopItems` | Admin | Create a new shop item |
@@ -640,7 +689,7 @@ Base prefix: `/admin/`
 Returns daily voice-channel activity counts for the current calendar year.
 Intended for admin dashboards / activity graphs.
 
-- **Auth:** Required (any authenticated user — no admin role check)
+- **Auth:** Admin required
 - **Response:** `yearOverviewItem[]`
 
 ```json
@@ -1107,7 +1156,8 @@ a missing `Members` row does not fail the request.
 
 `access_token` is needed by `discordSdk.commands.authenticate()`; `token` is the
 bearer token for every other endpoint. The JWT expires after **7 days** (the
-website's `/login` JWT does not expire).
+website's `/login` JWT after 30). Its payload is the same as the website's,
+`isAdmin` included (see [Authentication](#overview)).
 
 - **Errors:**
 
@@ -1157,10 +1207,12 @@ returning `index.html` under a `.js` content type.
 
 #### `GET /profileTester`
 
-Renders a sample profile card PNG with query-parameter overrides. Not
-authenticated. Intended for UI development only.
+Renders a sample profile card PNG with query-parameter overrides. Intended for
+UI development only: answers `404 Not available` when `NODE_ENV=production`.
+Query values are checked against allowlists (hex colours, known badge and
+background names).
 
-- **Auth:** None
+- **Auth:** Admin required (checked before the `NODE_ENV` check, so non-admins get `401`/`403`)
 - **Query parameters:**
 
 | Param | Type | Description |

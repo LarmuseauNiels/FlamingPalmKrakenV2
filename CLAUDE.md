@@ -81,7 +81,8 @@ FlamingPalmKrakenV2/
 │       ├── ActivityEndPoints.ts
 │       ├── RaidBoardEndPoints.ts
 │       ├── GameServerEndPoints.ts
-│       ├── Helpers.ts
+│       ├── Routes.ts         # registerApiEndPoints(): the whole route table (used by WebApi.ts and the admin-route test)
+│       ├── Helpers.ts        # JWT payload/signing, authenticateToken / authenticateAdmin, isAdminId
 │       └── ViewModels/       # DTOs (DashBoardModel, ShopItem, User, etc.)
 ├── interfaces/
 │   ├── IHandler.ts           # Interface for all interaction handlers
@@ -166,7 +167,7 @@ const raids = await global.client.prisma.raids.findMany(...);
 | `GUILD_ID` | Discord server (guild) ID |
 | `DATABASE_URL` | MySQL connection string |
 | `OAUTHSECRET` | Discord OAuth client secret |
-| `ADMIN_IDS` | Comma-separated Discord IDs — admin web API access + Saturday Spark reminder DMs |
+| `ADMIN_IDS` | Comma-separated Discord IDs — admin web API access + Saturday Spark reminder DMs. Read on every request, so a change applies without new tokens (see "Admin rights" below) |
 | `CALLBACK_URL` | OAuth redirect URL |
 | `JWT_SECRET` | JWT signing secret. Tokens are valid for 30 days (`JWT_MAX_AGE` in `ApiFunctions/Helpers.ts`) |
 | `CORS_ORIGINS` | Comma-separated browser origins allowed to call the API (optional; defaults to flamingpalm.com, www.flamingpalm.com and localhost:4200) |
@@ -314,6 +315,14 @@ With `discord_channel`, the channel name gets the player count as a suffix (`val
 - `strict: true` — the whole project compiles in strict mode (adopted Nov 2026). Type new
   parameters, handle `null` from Prisma's nullable columns, and type route handlers through
   `app: Express` so `req`/`res` are inferred.
+- **Admin rights:** `ADMIN_IDS` is the only source. Guard admin routes with `authenticateAdmin`
+  (it calls `isAdminId()` on every request); never authorize on the JWT's `isAdmin` claim, which
+  is a UI hint that can be 30 days stale. Mint tokens only with `signAuthToken()` /
+  `buildAuthPayload()` so `/login` and the Activity issue the same payload. Clients ask
+  `GET /members/me` for the live answer. A new route under `/admin/` must use
+  `authenticateAdmin`; an admin route elsewhere must be added to `ADMIN_ROUTES_OUTSIDE_PREFIX`
+  in `__tests__/adminRoutes.test.ts` (the test fails otherwise). Game server power is
+  role-based (`getPowerAccess()`), not `ADMIN_IDS`.
 - On authenticated routes read the member with `authUser(req)` (`ApiFunctions/Helpers.ts`), not
   `req.user` — it throws if the route is missing `authenticateToken`.
 - Async Express handlers don't need their own try/catch for unexpected errors:
@@ -322,7 +331,7 @@ With `discord_channel`, the channel name gets the player count as a suffix (`val
 - Prefer a real check over `!`: e.g. `client.requireUser()` instead of `client.user!`. Use `!`
   only right after code that guarantees the value, with a comment saying why.
 - Target: ES2020, module resolution: Node16
-- Global declarations for `client` and `bugsnag` are in `index.ts`; `Express.User` (the JWT payload) is declared in `ApiFunctions/Helpers.ts`
+- Global declarations for `client` and `bugsnag` are in `index.ts`; `Express.User` (the JWT payload, `AuthUser`, incl. the optional `isAdmin` claim) is declared in `ApiFunctions/Helpers.ts`
 - Use `allowJs: true` — some modules (e.g., `profile.js`) are plain JavaScript
 
 ### Error Handling
@@ -459,3 +468,4 @@ Key models and their purpose:
    `package.json` and is excluded from the bot's `tsconfig.json`. `npm run build`
    at the root does not build it; `captain-definition` builds it separately.
 8. **Editing API endpoints without updating `API_DOCS.md`** — whenever you add, remove, or change a field or behaviour in any endpoint under `modules/ApiFunctions/`, update the corresponding section in `API_DOCS.md` to keep the docs in sync.
+9. **Registering an API route outside `registerApiEndPoints()`** (`ApiFunctions/Routes.ts`) — `__tests__/adminRoutes.test.ts` only sees routes registered there, so an admin route added elsewhere escapes its check.
