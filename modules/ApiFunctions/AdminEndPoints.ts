@@ -1,5 +1,5 @@
 import type { Express } from "express";
-import { jsonify, authenticateToken, authenticateAdmin, prismaErrorCode } from "./Helpers";
+import { jsonify, authenticateAdmin, prismaErrorCode } from "./Helpers";
 import { createLogger } from "../../utils/logger";
 
 const log = createLogger("AdminEndPoints");
@@ -25,9 +25,10 @@ interface yearOverviewItem {
 export function adminEndPoints(app: Express) {
   let apiPrefix = "/admin/";
 
+  // Every route under /admin/ must use authenticateAdmin; __tests__/adminRoutes.test.ts checks it.
   app.get(
     apiPrefix + "yearOverview",
-    authenticateToken,
+    authenticateAdmin,
     async function (req, res) {
       let results: yearOverviewItem[] = await globalThis.client.prisma
         .$queryRaw`select date(timestamp) as date,count(*) as activity from VoiceConnected  WHERE year(VoiceConnected.TimeStamp) = year(curdate())  group by date(timestamp)`;
