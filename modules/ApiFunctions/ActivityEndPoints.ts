@@ -1,9 +1,8 @@
 import type { Express } from "express";
 import axios from "axios";
 import express from "express";
-import jwt from "jsonwebtoken";
 import path from "path";
-import { jsonify } from "./Helpers";
+import { jsonify, signAuthToken } from "./Helpers";
 import { requiredEnv } from "../../utils/config";
 import { createLogger } from "../../utils/logger";
 
@@ -12,6 +11,7 @@ const log = createLogger("ActivityEndPoints");
 const DISCORD_TOKEN_URL = "https://discord.com/api/oauth2/token";
 const DISCORD_USER_URL = "https://discord.com/api/users/@me";
 const HTTP_TIMEOUT_MS = 10000;
+const ACTIVITY_JWT_EXPIRES_IN = "7d";
 
 /**
  * Built Activity SPA (see ../../activity). At runtime this file lives in
@@ -85,15 +85,9 @@ export function activityEndPoints(app: Express) {
         return res.status(403).send("You must be a member of the FlamingPalm server");
       }
 
-      const token = jwt.sign(
-        {
-          id: profile.id,
-          username: profile.username,
-          avatar: profile.avatar,
-        },
-        process.env.JWT_SECRET as string,
-        { expiresIn: "7d" }
-      );
+      // Same payload as the website's /login token (buildAuthPayload); the
+      // Activity's tokens just expire sooner.
+      const token = signAuthToken(profile, ACTIVITY_JWT_EXPIRES_IN);
 
       recordActivityLogin(profile).catch((err) =>
         log.error("Failed to record activity login for " + profile.username + ":", err)

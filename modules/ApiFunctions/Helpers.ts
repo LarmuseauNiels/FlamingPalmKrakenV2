@@ -8,6 +8,20 @@ export interface AuthUser {
   id: string;
   username: string;
   avatar?: string | null;
+  /**
+   * Whether the member was an admin when the token was signed. A hint for the
+   * client's UI only: it can be up to JWT_MAX_AGE stale, and tokens signed
+   * before it existed don't carry it. Server-side admin checks always use
+   * isAdminId() (ADMIN_IDS at request time), never this claim.
+   */
+  isAdmin?: boolean;
+}
+
+/** The Discord profile fields a token is signed from (Passport or /users/@me). */
+export interface AuthProfile {
+  id: string;
+  username: string;
+  avatar?: string | null;
 }
 
 declare global {
@@ -75,10 +89,50 @@ export function getAdminIds(): string[] {
   return (process.env.ADMIN_IDS || "").split(",").map((id) => id.trim()).filter(Boolean);
 }
 
+/**
+ * The one admin check: is this Discord ID in ADMIN_IDS right now? Read at
+ * request time, so removing someone from ADMIN_IDS takes effect on the next
+ * request, whatever their token says.
+ */
+export function isAdminId(id: string, adminIds: readonly string[] = getAdminIds()): boolean {
+  return id.length > 0 && adminIds.includes(id);
+}
+
+/**
+ * The JWT payload for a member. Both mint sites (/login and the Activity's
+ * /api/activity/token) go through this, so the payload can't drift between them.
+ */
+export function buildAuthPayload(
+  profile: AuthProfile,
+  adminIds: readonly string[] = getAdminIds()
+): Required<Pick<AuthUser, "id" | "username" | "isAdmin">> & Pick<AuthUser, "avatar"> {
+  return {
+    id: profile.id,
+    username: profile.username,
+    avatar: profile.avatar ?? null,
+    isAdmin: isAdminId(profile.id, adminIds),
+  };
+}
+
+/** Sign a member's JWT. `expiresIn` must not exceed JWT_MAX_AGE (verification caps it there anyway). */
+export function signAuthToken(profile: AuthProfile, expiresIn: "7d" | typeof JWT_MAX_AGE = JWT_MAX_AGE): string {
+  return jwt.sign(buildAuthPayload(profile), requiredEnv("JWT_SECRET"), { expiresIn });
+}
+
+/** What GET /members/me answers: the token's member, with isAdmin computed live. */
+export function currentMember(user: AuthUser, adminIds: readonly string[] = getAdminIds()) {
+  return {
+    id: user.id,
+    username: user.username,
+    avatar: user.avatar ?? null,
+    isAdmin: isAdminId(user.id, adminIds),
+  };
+}
+
 export function authenticateAdmin(req: Request, res: Response, next: NextFunction) {
   authenticateToken(req, res, () => {
     const user = authUser(req);
-    if (!getAdminIds().includes(user.id)) {
+    if (!isAdminId(user.id)) {
       log.warn("Non-admin user attempted admin access:", user.id);
       return res.sendStatus(403);
     }

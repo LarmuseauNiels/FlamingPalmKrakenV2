@@ -1,5 +1,5 @@
 import type { Express } from "express";
-import { authenticateAdmin, authenticateToken, getAdminIds, jsonify, authUser } from "./Helpers";
+import { authenticateAdmin, authenticateToken, isAdminId, jsonify, authUser } from "./Helpers";
 import {
   MAX_SCHEDULING_OPTIONS,
   RaidRuleError,
@@ -32,7 +32,7 @@ export function raidBoardEndPoints(app: Express) {
         orderBy: { CreationTime: "desc" } as any,
       });
 
-      const canClose = getAdminIds().includes(authUser(req).id);
+      const canClose = isAdminId(authUser(req).id);
       res.send(
         jsonify(
           raids.map((raid) => ({
@@ -101,7 +101,7 @@ export function raidBoardEndPoints(app: Express) {
           status: raid.Status,
           maxOptions: MAX_SCHEDULING_OPTIONS,
           // Admins may close raids that are still open or picking a time.
-          canClose: getAdminIds().includes(authUser(req).id) && (raid.Status === 1 || raid.Status === 2),
+          canClose: isAdminId(authUser(req).id) && (raid.Status === 1 || raid.Status === 2),
           attending: raid.RaidAttendees.some((a) => a.MemberId === authUser(req).id),
           attendees: raid.RaidAttendees.map((a) => ({
             id: a.MemberId,

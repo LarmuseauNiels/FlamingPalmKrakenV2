@@ -4,10 +4,8 @@ import { createLogger } from "../utils/logger";
 const log = createLogger("WebApi");
 import cors from "cors";
 import passport from "passport";
-import jwt from "jsonwebtoken";
 import { legacyEndPoints } from "./ApiFunctions/LegacyEndPoints";
-import { jsonify, JWT_MAX_AGE } from "./ApiFunctions/Helpers";
-import { requiredEnv } from "../utils/config";
+import { jsonify, signAuthToken, type AuthProfile } from "./ApiFunctions/Helpers";
 import { memberEndPoints } from "./ApiFunctions/MemberEndPoints";
 import { profileEndPoints } from "./ApiFunctions/ProfileEndPoints";
 import { shopEndPoints } from "./ApiFunctions/ShopEndPoints";
@@ -77,16 +75,8 @@ export class WebApi {
       "/login",
       passport.authenticate("discord", { session: false }),
       async function (req, res) {
-        let profile: any = req.user;
-        let token = jwt.sign(
-          {
-            id: profile.id,
-            username: profile.username,
-            avatar: profile.avatar,
-          },
-          requiredEnv("JWT_SECRET"),
-          { expiresIn: JWT_MAX_AGE }
-        );
+        // Passport put the Discord profile here (not our JWT payload yet).
+        const token = signAuthToken(req.user as AuthProfile);
         res.send(jsonify(token));
       } // auth success
     );
