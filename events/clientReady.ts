@@ -9,6 +9,7 @@ import {
 import { FpgClient } from "../components/FpgClient";
 import { IEvent } from "../interfaces/IEvent";
 import { createLogger } from "../utils/logger";
+import { DISCORD_IDS } from "../utils/config";
 import { registerCommands } from "../utils/commandRegistration";
 
 const log = createLogger("ClientReady");
@@ -18,15 +19,9 @@ export default class ready implements IEvent {
   once = true;
   execute(client: FpgClient) {
     // Set up the client's log channel and update channel
-    client.logChannel = client.channels.cache.get(
-      "1126413976155205713"
-    ) as TextChannel;
-    client.updateChannel = client.channels.cache.get(
-      "1194590523277725716"
-    ) as TextChannel;
-    client.lfg = client.channels.cache.get(
-      "1221531160568659968"
-    ) as TextChannel;
+    client.logChannel = client.channels.cache.get(DISCORD_IDS.logChannel) as TextChannel;
+    client.updateChannel = client.channels.cache.get(DISCORD_IDS.updateChannel) as TextChannel;
+    client.lfg = client.channels.cache.get(DISCORD_IDS.lfgChannel) as TextChannel;
 
     client.log(
       `Ready! Logged in as ${

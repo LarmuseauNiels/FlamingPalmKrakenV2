@@ -1,6 +1,7 @@
 import { EmbedBuilder, Invite, GuildMember, Role } from "discord.js";
 import { IEvent } from "../interfaces/IEvent";
 import { createLogger } from "../utils/logger";
+import { DISCORD_IDS } from "../utils/config";
 
 const log = createLogger("GuildMemberAdd");
 
@@ -111,7 +112,7 @@ export default class guildMemberAdd implements IEvent {
           await global.client.achievementsModule.GiveAchievement(
             usedInvite.inviter.id,
             14,
-            "178435947816419328",
+            DISCORD_IDS.achievementGranter,
             GuildMember.user.username
           );
         }

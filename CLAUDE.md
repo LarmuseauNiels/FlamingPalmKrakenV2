@@ -195,6 +195,21 @@ const raids = await global.client.prisma.raids.findMany(...);
 | `YTDLP_PROXY` | Proxy for all yt-dlp traffic, e.g. `http://user:pass@host:3128` or `socks5://…` — a residential IP avoids the bot check (optional) |
 | `CAPROVER_GIT_COMMIT_SHA` | Version tracking (optional) |
 
+Discord channel/user IDs (all optional; the defaults are the FlamingPalm server's, so production needs none of them — set them to run against a test server). Read once at boot through `DISCORD_IDS` in `utils/config.ts`; a value that isn't a 17–20 digit ID stops the boot:
+
+| Variable | Purpose |
+|---|---|
+| `LOG_CHANNEL_ID` | Bot log channel (`client.log`) (optional, default `1126413976155205713`) |
+| `UPDATE_CHANNEL_ID` | Raid sign-up list and Islander updates (`client.updateChannel`) (optional, default `1194590523277725716`) |
+| `LFG_CHANNEL_ID` | Looking-for-group channel: raid scheduling/confirmation posts (`client.lfg`) (optional, default `1221531160568659968`) |
+| `ANNOUNCEMENTS_CHANNEL_ID` | "Starting in 30 min" event announcements (optional, default `1128266086119374848`) |
+| `PURCHASES_CHANNEL_ID` | Shop purchases posted for admins (optional, default `1128264366182125664`) |
+| `SPARK_FORUM_CHANNEL_ID` | Forum channel `/create-spark` posts in (optional, default `1128667504428994641`) |
+| `VINTAGE_STORY_CHANNEL_ID` | Channel renamed with the Vintage Story player count (optional, default `1423193044567462009`) |
+| `AFK_VOICE_CHANNEL_ID` | AFK voice channel, left out of voice statistics (optional, default `1128264365854961766`) |
+| `DAILY_LOGIN_VOICE_CHANNEL_ID` | Voice channel that earns the daily login achievement (optional, default `530537522921734178`) |
+| `ACHIEVEMENT_GRANTER_ID` | Member recorded as granter of automatic achievements (daily login, invites) (optional, default `178435947816419328`) |
+
 ### Scripts
 ```bash
 npm run build    # Compile TypeScript → ./bin/
@@ -366,6 +381,9 @@ instead of becoming an unhandled rejection.
   are checked by `assertRequiredEnv()` at boot; the bot refuses to start without them.
 - Read numeric variables with `envInt(name, fallback, min, max)`: an invalid value
   fails the boot instead of turning into `NaN` deep inside a query.
+- Discord channel/user IDs come from `DISCORD_IDS` (`utils/config.ts`), never a string
+  literal: add a field there with `envSnowflake("MY_CHANNEL_ID", "<production id>")` and a
+  row in the ID table above. `__tests__/config.test.ts` pins the production defaults.
 - Read a required variable with `requiredEnv("JWT_SECRET")` to get a definite `string`
   (strict mode won't accept `process.env.X` where a string is needed).
 

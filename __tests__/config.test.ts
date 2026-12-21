@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assertRequiredEnv, envInt, requiredEnv } from "../utils/config";
+import { assertRequiredEnv, envInt, envSnowflake, loadDiscordIds, requiredEnv } from "../utils/config";
 
 function withEnv(values: Record<string, string | undefined>, body: () => void): void {
   const saved = { ...process.env };
@@ -47,4 +47,33 @@ test("assertRequiredEnv names every missing variable", () => {
 test("requiredEnv returns the trimmed value or throws", () => {
   withEnv({ JWT_SECRET: " secret " }, () => assert.equal(requiredEnv("JWT_SECRET"), "secret"));
   withEnv({ JWT_SECRET: undefined }, () => assert.throws(() => requiredEnv("JWT_SECRET"), /JWT_SECRET/));
+});
+
+test("envSnowflake returns the fallback when unset and an override when set", () => {
+  assert.equal(envSnowflake("TEST_ID", "1126413976155205713", {}), "1126413976155205713");
+  assert.equal(envSnowflake("TEST_ID", "1126413976155205713", { TEST_ID: "  " }), "1126413976155205713");
+  assert.equal(envSnowflake("TEST_ID", "1126413976155205713", { TEST_ID: " 123456789012345678 " }), "123456789012345678");
+});
+
+test("envSnowflake rejects values that are not Discord IDs", () => {
+  for (const raw of ["abc", "12345", "<#1126413976155205713>", "1126413976155205713x", "123456789012345678901"]) {
+    assert.throws(() => envSnowflake("TEST_ID", "1126413976155205713", { TEST_ID: raw }), /TEST_ID must be a Discord ID/);
+  }
+  assert.throws(() => envSnowflake("TEST_ID", "nope"), /fallback/);
+});
+
+test("without configuration every Discord ID keeps its production value", () => {
+  assert.deepEqual(loadDiscordIds({}), {
+    logChannel: "1126413976155205713",
+    updateChannel: "1194590523277725716",
+    lfgChannel: "1221531160568659968",
+    announcementsChannel: "1128266086119374848",
+    purchasesChannel: "1128264366182125664",
+    sparkForumChannel: "1128667504428994641",
+    vintageStoryChannel: "1423193044567462009",
+    afkVoiceChannel: "1128264365854961766",
+    dailyLoginVoiceChannel: "530537522921734178",
+    achievementGranter: "178435947816419328",
+  });
+  assert.equal(loadDiscordIds({ LFG_CHANNEL_ID: "123456789012345678" }).lfgChannel, "123456789012345678");
 });

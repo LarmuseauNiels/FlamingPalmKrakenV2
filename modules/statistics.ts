@@ -3,6 +3,7 @@ import { RaidScheduler } from "./RaidScheduler";
 import { FpgClient } from "../components/FpgClient";
 import { createLogger } from "../utils/logger";
 import { scheduleJob } from "../utils/scheduleJob";
+import { DISCORD_IDS } from "../utils/config";
 import { startStatsRetention } from "./StatsRetention";
 
 const log = createLogger("Statistics");
@@ -51,8 +52,8 @@ const ANNOUNCE_WINDOW_MIN_MINUTES = ANNOUNCE_LEAD_MINUTES - STATISTICS_INTERVAL_
 const ANNOUNCE_WINDOW_MAX_MINUTES = ANNOUNCE_LEAD_MINUTES + STATISTICS_INTERVAL_MINUTES / 2;
 
 /** Voice channel excluded from voice tracking (AFK channel). */
-const UNTRACKED_VOICE_CHANNEL_ID = "1128264365854961766";
-const ANNOUNCEMENTS_CHANNEL_ID = "1128266086119374848";
+const UNTRACKED_VOICE_CHANNEL_ID = DISCORD_IDS.afkVoiceChannel;
+const ANNOUNCEMENTS_CHANNEL_ID = DISCORD_IDS.announcementsChannel;
 /** Activity type 4 is a custom status, which isn't a game being played. */
 const CUSTOM_STATUS_ACTIVITY_TYPE = 4;
 

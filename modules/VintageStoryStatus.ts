@@ -2,6 +2,7 @@ import { ActivityType, BaseGuildTextChannel } from "discord.js";
 import axios from "axios";
 import { FpgClient } from "../components/FpgClient";
 import { createLogger } from "../utils/logger";
+import { DISCORD_IDS } from "../utils/config";
 import { scheduleJob } from "../utils/scheduleJob";
 
 const log = createLogger("VintageStoryStatus");
@@ -21,7 +22,7 @@ async function fetchVintageStoryServers(): Promise<any> {
   );
 }
 
-const VS_CHANNEL_ID = "1423193044567462009";
+const VS_CHANNEL_ID = DISCORD_IDS.vintageStoryChannel;
 const VS_CHANNEL_BASE_NAME = "🏕️┃vintage-story";
 const VS_MAX_PLAYERS = 8;
 

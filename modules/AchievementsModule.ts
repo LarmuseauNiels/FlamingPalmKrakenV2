@@ -2,15 +2,16 @@ import { AttachmentBuilder, Collection, EmbedBuilder, GuildMember, User } from "
 import Rank from "./profile";
 import { ChannelUpdates } from "../islander/ChannelUpdates";
 import type * as Prisma from "@prisma/client";
+import { DISCORD_IDS } from "../utils/config";
 
 // Name of the weekly Saturday Spark achievement row (see the
 // add_saturday_spark_achievement migration). Admins hand it out with /give-event.
 export const SPARK_ACHIEVEMENT_NAME = "Saturday Spark";
 
 /** Joining this voice channel each day earns the daily login achievement. */
-const DAILY_LOGIN_VOICE_CHANNEL_ID = "530537522921734178";
+const DAILY_LOGIN_VOICE_CHANNEL_ID = DISCORD_IDS.dailyLoginVoiceChannel;
 /** Recorded as the granter of automatic daily login achievements. */
-const DAILY_LOGIN_GRANTED_BY_ID = "178435947816419328";
+const DAILY_LOGIN_GRANTED_BY_ID = DISCORD_IDS.achievementGranter;
 
 export class AchievementsModule {
   async GiveAchievement(

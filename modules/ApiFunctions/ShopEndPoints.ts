@@ -3,6 +3,7 @@ import { TextChannel } from "discord.js";
 import type { RewardItem } from "@prisma/client";
 import { authenticateToken, jsonify, authUser, AuthUser } from "./Helpers";
 import { createLogger } from "../../utils/logger";
+import { DISCORD_IDS } from "../../utils/config";
 
 const log = createLogger("ShopEndPoints");
 
@@ -138,7 +139,7 @@ export function shopEndPoints(app: Express) {
 /** A redemption the member can't make (stock, points, block); shown to them as a 400. */
 class RedeemRefused extends Error {}
 
-const PURCHASES_CHANNEL_ID = "1128264366182125664";
+const PURCHASES_CHANNEL_ID = DISCORD_IDS.purchasesChannel;
 
 function sendPurchaseToDiscord(item: RewardItem, user: AuthUser, rewardTitle: string, price: number) {
   // Embed field values must be non-empty strings; the order ID used to be a

@@ -8,6 +8,7 @@ import {
 import moment from "moment-timezone";
 import { IHandler } from "../../interfaces/IHandler";
 import { createLogger } from "../../utils/logger";
+import { DISCORD_IDS } from "../../utils/config";
 
 const log = createLogger("CreateSparkCommand");
 
@@ -84,7 +85,7 @@ export default class CreateSparkCommand implements IHandler {
       const eventEndDate = new Date(eventDate.getTime() + 2 * 60 * 60 * 1000);
 
       // Create a post in the forum channel
-      const forumChannelId = "1128667504428994641"; // Saturday Spark forum channel ID
+      const forumChannelId = DISCORD_IDS.sparkForumChannel;
       const forumChannel = await interaction.guild.channels.fetch(
         forumChannelId
       );
