@@ -12,7 +12,8 @@ import { RaidEmbeds } from "./RaidEmbeds";
 import { RaidModule } from "./RaidModule";
 import { ChannelUpdates } from "../islander/ChannelUpdates";
 import { createLogger } from "../utils/logger";
-import { envInt } from "../utils/config";
+import { envInt, requiredEnv } from "../utils/config";
+import { GoogleCalendar } from "./GoogleCalendar";
 
 const log = createLogger("RaidScheduler");
 
@@ -77,45 +78,15 @@ export abstract class RaidScheduler {
     if (raid.RaidAttendees.length >= minPlayersOf(raid)) {
       log.info("Raid is starting scheduling");
 
+      // No default slots: members suggest their own times (DM button, raid
+      // board or the AI). Each new suggestion is sent to every attendee
+      // (see suggestTime), so the first one is what opens the vote.
       await global.client.prisma.raids.update({
         where: { ID: raidId },
         data: { Status: 2 },
       });
-
-      // Find next tuesday; if less than 3 days away, skip to the following week
-      let firstSchedulingOption = new Date();
-      firstSchedulingOption.setDate(
-        firstSchedulingOption.getDate() +
-          ((2 + 7 - firstSchedulingOption.getDay()) % 7)
-      );
-      if (firstSchedulingOption.getTime() - new Date().getTime() < 259200000) {
-        firstSchedulingOption.setDate(firstSchedulingOption.getDate() + 7);
-      }
-      log.info("Scheduling starts on " + firstSchedulingOption);
-
-      await this.AddDayToRaidSchedulingOptions(raidId, firstSchedulingOption);
       await this.SendSchedulingMessage(raidId);
     }
-  }
-
-  static async AddDayToRaidSchedulingOptions(raidId: number, day: Date) {
-    let tuesday = new Date(day.getTime());
-    let wednesday = new Date(tuesday.getTime());
-    wednesday.setDate(tuesday.getDate() + 1);
-    let thursday = new Date(tuesday.getTime());
-    thursday.setDate(tuesday.getDate() + 2);
-
-    // Seed only a minimal set of default slots — one 19:00 (prime-time) option
-    // per day. The community prefers suggesting their own times, so keeping the
-    // defaults light avoids cluttering the voting menu. Custom suggestions
-    // continue lettering from "C" onward via AddSingleSchedulingOptionToRaid.
-    return global.client.prisma.raidSchedulingOption.createMany({
-      data: [
-        { RaidId: raidId, Timestamp: new Date(tuesday.setHours(19, 0, 0, 0)), Option: "A" },
-        { RaidId: raidId, Timestamp: new Date(wednesday.setHours(19, 0, 0, 0)), Option: "B" },
-        { RaidId: raidId, Timestamp: new Date(thursday.setHours(19, 0, 0, 0)), Option: "C" },
-      ],
-    });
   }
 
   static async AddSingleSchedulingOptionToRaid(raidId: number, timestamp: Date) {
@@ -283,9 +254,13 @@ export abstract class RaidScheduler {
 
     let updateEmbed = new EmbedBuilder()
       .setTitle("Raid has entered scheduling: " + raid.Title)
-      .setDescription("Participants: \n" + participants)
+      .setDescription(
+        "Participants: \n" +
+          participants +
+          "\nSuggest the times you can play from your DM or the raid board; the raid is booked as soon as enough people can make one."
+      )
       .setFooter({
-        text: "Scheduling closes ",
+        text: "Flamingpalm raids",
         iconURL:
           "https://flamingpalm.com/assets/images/logo/FlamingPalmLogoSmall.png",
       })
@@ -378,12 +353,18 @@ export abstract class RaidScheduler {
   ): Promise<MessageCreateOptions> {
     const optionIds = raid.RaidSchedulingOption.map((o) => o.ID);
     const selected = await this.getMemberSelectedOptionIds(memberId, optionIds);
+    // Until someone suggests a time there is nothing to vote on, and Discord
+    // rejects a select menu without options: send only the buttons.
+    const components =
+      optionIds.length > 0
+        ? [
+            RaidEmbeds.buildSchedulingSelectMenu(raid.ID, raid.RaidSchedulingOption, selected),
+            RaidEmbeds.buildSchedulingActionRow(raid.ID),
+          ]
+        : [RaidEmbeds.buildSchedulingActionRow(raid.ID)];
     return {
       embeds: [RaidEmbeds.buildSchedulingMessage(raid)],
-      components: [
-        RaidEmbeds.buildSchedulingSelectMenu(raid.ID, raid.RaidSchedulingOption, selected),
-        RaidEmbeds.buildSchedulingActionRow(raid.ID),
-      ],
+      components,
     } as MessageCreateOptions;
   }
 
@@ -566,6 +547,14 @@ export abstract class RaidScheduler {
       );
     }
 
+    // Also add it to the FlamingPalm Google Calendar (off unless configured).
+    // Fire-and-forget: the API round trips must not delay the confirmations.
+    if (GoogleCalendar.isEnabled()) {
+      this.addToGoogleCalendar(raid, title, startTime).catch((err) =>
+        log.error("Failed to add raid " + raid.ID + " to Google Calendar:", err)
+      );
+    }
+
     let embed = new EmbedBuilder()
       .setTitle("Raid: " + raid.Title)
       .setDescription("Raid has been scheduled!")
@@ -615,6 +604,30 @@ export abstract class RaidScheduler {
     global.client.lfg
       .send({ embeds: [embed] })
       .catch((err) => log.error("Failed to send raid scheduled embed to lfg:", err));
+  }
+
+  /** Names the attendees by server display name (falling back to username). */
+  private static async addToGoogleCalendar(
+    raid: Raids & { RaidAttendees: RaidAttendees[] },
+    title: string,
+    start: Date
+  ) {
+    const guild = await global.client.guilds.fetch(requiredEnv("GUILD_ID"));
+    const participants = await Promise.all(
+      raid.RaidAttendees.map((a) =>
+        guild.members
+          .fetch(a.MemberId)
+          .then((m) => m.displayName)
+          .catch(() => "unknown member")
+      )
+    );
+    await GoogleCalendar.addRaid({
+      raidId: raid.ID,
+      title,
+      start,
+      participants,
+      location: `Discord #${global.client.lfg?.name ?? "lfg"}`,
+    });
   }
 
   /**

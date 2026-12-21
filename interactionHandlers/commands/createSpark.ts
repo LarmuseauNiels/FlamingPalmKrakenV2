@@ -27,15 +27,21 @@ export default class CreateSparkCommand implements IHandler {
         .setRequired(true)
     ) as SlashCommandBuilder;
   async execute(interaction: ChatInputCommandInteraction): Promise<void> {
+    // Ensure the command is run in a guild
+    if (!interaction.guild) {
+      await interaction.reply({
+        content: "This command can only be used in a guild.",
+        ephemeral: true,
+      });
+      return;
+    }
+
+    // Discord drops an interaction that isn't answered within 3 seconds, and
+    // the Steam fetches, image upload and event creation below take longer.
+    // Deferring buys 15 minutes; every answer after this goes via editReply.
+    await interaction.deferReply();
+
     try {
-      // Ensure the command is run in a guild
-      if (!interaction.guild) {
-        await interaction.reply({
-          content: "This command can only be used in a guild.",
-          ephemeral: true,
-        });
-        return;
-      }
 
       // Retrieve the Steam URL from command options
       const steamUrl = interaction.options.getString("steamurl", true);
@@ -48,11 +54,7 @@ export default class CreateSparkCommand implements IHandler {
       const bannerRegex = /<meta property="og:image" content="(.*?)"/;
       const match = html.match(bannerRegex);
       if (!match) {
-        await interaction.reply({
-          content:
-            "Could not extract a banner image from the provided Steam URL.",
-          ephemeral: true,
-        });
+        await this.fail(interaction, "Could not extract a banner image from the provided Steam URL.");
         return;
       }
       const bannerUrl = match[1];
@@ -61,11 +63,7 @@ export default class CreateSparkCommand implements IHandler {
       const titleRegex = /<meta property="og:title" content="(.*?)"/;
       const titleMatch = html.match(titleRegex);
       if (!titleMatch) {
-        await interaction.reply({
-          content:
-            "Could not extract the game name from the provided Steam URL.",
-          ephemeral: true,
-        });
+        await this.fail(interaction, "Could not extract the game name from the provided Steam URL.");
         return;
       }
       // Steam's og:title is "<game> on Steam"; keep just the game name.
@@ -91,10 +89,7 @@ export default class CreateSparkCommand implements IHandler {
         forumChannelId
       );
       if (!forumChannel || !(forumChannel instanceof ForumChannel)) {
-        await interaction.reply({
-          content: "The specified channel is not a forum channel.",
-          ephemeral: true,
-        });
+        await this.fail(interaction, "The specified channel is not a forum channel.");
         return;
       }
 
@@ -121,20 +116,34 @@ export default class CreateSparkCommand implements IHandler {
         image: base64Image,
       });
 
-      await interaction.reply({
+      await interaction.editReply({
         content: `Scheduled event "${scheduledEvent.name}" created for <t:${Math.floor(
           eventDate.getTime() / 1000
         )}:F>.`,
       });
     } catch (error) {
       log.error("Error creating scheduled event:", error);
-      await interaction.reply({
-        content: "An error occurred while creating the scheduled event.",
-        ephemeral: true,
-      });
+      await this.fail(
+        interaction,
+        "An error occurred while creating the scheduled event."
+      );
     }
   }
   isGuild?: boolean = true;
+
+  // The deferred "thinking…" reply is public, so swap it for an ephemeral
+  // message only the invoker sees. Never throws: the interaction may be gone.
+  private async fail(
+    interaction: ChatInputCommandInteraction,
+    content: string
+  ): Promise<void> {
+    try {
+      await interaction.deleteReply();
+      await interaction.followUp({ content, ephemeral: true });
+    } catch (error) {
+      log.error("Could not report Spark failure to the user:", error);
+    }
+  }
 
   // The upcoming Spark slot in Brussels time, so it stays at the same wall-clock
   // hour across DST changes whatever timezone the server runs in. Once this

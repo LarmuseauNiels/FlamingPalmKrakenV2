@@ -23,7 +23,7 @@ Open (1) → Scheduling (2) → Scheduled (3)
 |--------|---------|
 | **Open** | Accepting sign-ups. Join before the minimum player count is reached. |
 | **Scheduling** | Enough players signed up. The bot is collecting time-slot votes via DM. |
-| **Scheduled** | A time with full consensus was found. The raid is confirmed. |
+| **Scheduled** | A time with enough votes was found. The raid is confirmed. |
 | **Cancelled** | No time worked for everyone before the deadline, or the raid expired. The raid is over. |
 
 ---
@@ -81,18 +81,21 @@ If you try to join a raid you are already signed up for, the bot lets you **unsu
 When the number of sign-ups reaches `minplayers`, the raid automatically moves to **Scheduling**:
 
 1. **Everyone who signed up receives a DM** from the bot with a scheduling embed.
-2. The embed lists **9 time slots** across the coming Tuesday, Wednesday, and Thursday:
-   - 🇦 Tuesday 17:00 · 🇧 Tuesday 19:00 · 🇨 Tuesday 21:00
-   - 🇩 Wednesday 17:00 · 🇪 Wednesday 19:00 · 🇫 Wednesday 21:00
-   - 🇬 Thursday 17:00 · 🇭 Thursday 19:00 · 🇮 Thursday 21:00
-3. **React with every emoji that represents a time you are available.** You can pick more than one — vote for all slots that work for you.
+2. There are **no preset time slots**: the raid starts without any times. Press
+   **Suggest Custom Time** in the DM (or *Suggest time* on the raid board, or ask
+   Kraken) and type when you can play, e.g. `Saturday 20:00`. The time is read in
+   your own timezone; the bot asks for it the first time.
+3. Every suggestion is lettered (🇦, 🇧, 🇨, …), you are counted in on your own
+   suggestion, and every other participant gets a message to vote on it. Pick all
+   the times that work for you in the DM's dropdown — more than one is fine. A raid
+   can have up to 25 suggested times.
 4. The DM also has a **"View Participants' Chosen Times"** button so you can see what everyone else has voted for so far.
-
-> The bot picks the **nearest upcoming Tuesday** as the start of the scheduling window. If that Tuesday is less than 3 days away it skips to the following week to give everyone enough time to vote.
 
 ### Scheduling deadline
 
-Voting closes at midnight (00:00) on the day before the first time slot (i.e. the Monday before the Tuesday options). Make sure you cast your votes before then.
+Voting stays open until the latest suggested time has passed. A raid where nobody
+suggests or votes on anything expires after `RAID_EXPIRY_DAYS` (default 21) days
+without activity.
 
 ---
 
@@ -109,20 +112,21 @@ same tab.
 
 ## When a Time Is Confirmed
 
-The bot continuously checks whether any slot has been voted for by **all** participants. As soon as one is found:
+The bot checks after every vote (and every 15 minutes) whether an upcoming time has votes from at least `minplayers` participants. As soon as one has:
 
 - The slot is locked in.
 - Everyone receives a **confirmation DM** with the final time and the full participant list.
 - A confirmation embed is posted in the LFG channel.
+- The raid is added to the server's Events tab and to the FlamingPalm Google Calendar (2 hours from the start time).
 - The raid moves to **Scheduled** status.
 
-If multiple slots reach full consensus the bot picks the earliest one that does not conflict with an already-scheduled raid.
+If several times have enough votes, the bot takes the first one suggested that doesn't clash with a time another raid is already booked for.
 
 ---
 
 ## When a Raid Is Cancelled
 
-If the scheduling deadline passes without any slot reaching full consensus, the raid is **cancelled**:
+If every suggested time has passed without one reaching enough votes, the raid is **cancelled**:
 
 - Everyone receives a cancellation DM explaining that no suitable time was found.
 - The raid moves to **Cancelled** status and disappears from the `/raids` list.

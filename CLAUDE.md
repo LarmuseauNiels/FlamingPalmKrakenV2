@@ -184,6 +184,8 @@ const raids = await global.client.prisma.raids.findMany(...);
 | `RAID_REMINDER_MINUTES` | Minutes before a scheduled raid that attendees get the "starts soon" DM (optional, default 30) |
 | `RAID_EXPIRY_DAYS` | Days without activity (sign-up, leave, vote, time suggestion) after which an Open/Scheduling raid expires to Status 4 (optional, default 21) |
 | `RAID_VOICE_CHANNEL_ID` | Voice channel linked in raid reminders (optional; falls back to the LFG channel) |
+| `GOOGLE_CALENDAR_ID` | Google Calendar that confirmed raids are added to — the "Flaming Palm" calendar is `3k8144vff7vu2rt7bh3redcn4c@group.calendar.google.com` (optional; off when unset) |
+| `GOOGLE_SERVICE_ACCOUNT_JSON` | Service account JSON key, **base64-encoded** (raw also accepted). Share the calendar with the account's `client_email` with "Make changes to events" (optional; off when unset) |
 | `ISLANDER_AWARD_POINTS` | `true` to award community Points for Islander milestones (optional, default off) |
 | `ISLANDER_POINTS_EXCHANGE` | `true` to enable the Points→island-Currency exchange button (optional, default off) |
 | `YTDLP_PATH` / `FFMPEG_PATH` | Music player binaries (optional, default `yt-dlp` / `ffmpeg` on `PATH`) |
@@ -409,6 +411,7 @@ handler are reported and answered with an ephemeral error message by `interactio
 | `modules/RaidModule.ts` | All raid database operations |
 | `modules/RaidScheduler.ts` | Scheduling lifecycle (polls → scheduling → confirmation); `expireStaleRaids()` closes raids idle for `RAID_EXPIRY_DAYS` (runs every 15 min from `statistics.ts`). Anything that changes a raid's attendees or votes must call `RaidModule.touchRaid()` |
 | `modules/RaidEmbeds.ts` | All raid-related Discord embeds |
+| `modules/GoogleCalendar.ts` | Adds confirmed raids to the Google Calendar (service-account JWT via `jsonwebtoken` + axios, no googleapis dependency). Event ID `fpgraid<raidId>` makes the insert idempotent |
 | `modules/AchievementsModule.ts` | Achievement logic + canvas profile image generation |
 | `modules/WebApi.ts` | Express app, Passport OAuth, JWT auth middleware |
 | `modules/PelicanStatusMonitor.ts` | Pelican panel game server status + Discord embeds |

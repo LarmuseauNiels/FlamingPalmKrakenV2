@@ -111,7 +111,11 @@ export abstract class RaidModule {
 
     let embed = new EmbedBuilder()
       .setTitle("Votes for raid: " + raid.Title)
-      .setDescription("The following votes have been cast: ")
+      .setDescription(
+        raid.RaidSchedulingOption.length > 0
+          ? "The following votes have been cast: "
+          : "No times have been suggested yet."
+      )
       .setColor("#0099ff");
 
     votes.forEach((value, key) => {

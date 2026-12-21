@@ -82,6 +82,8 @@ export async function getRaidDetailsString(rawArgs: string | object, ctx: ToolCo
         const mine = (opt.RaidAvailability ?? []).some((v: any) => v.MemberId === ctx.authorId) ? " [you voted for this]" : "";
         string += `  ${opt.Option ?? "?"} — ${time}${selected}${mine} — ${voters.length} vote(s)${voters.length ? ": " + voters.join(", ") : ""}\n`;
       });
+  } else if (raid.Status === 2) {
+    string += `\nNo times suggested yet — members propose times with suggestRaidTime.\n`;
   }
 
   return string;

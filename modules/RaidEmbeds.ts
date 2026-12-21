@@ -60,14 +60,21 @@ export abstract class RaidEmbeds {
       participants += "<@" + attendee.MemberId + ">\n";
     });
 
+    const instructions =
+      raid.RaidSchedulingOption.length > 0
+        ? "Select all the times you are available for in the dropdown below, or press **Suggest Custom Time** to add one."
+        : "No times suggested yet. Press **Suggest Custom Time** to propose when you can play; everyone gets a message to vote on it.";
+
     let embed = new EmbedBuilder()
       .setTitle("Scheduling for raid: " + this.title(raid))
       .setDescription(
-        "Select all the time slots you are available for in the dropdown below! \n The raid will be scheduled for the first time that suits enough people.\n Participants: \n" +
+        instructions +
+          "\n The raid will be scheduled for the first time that suits enough people.\n Participants: \n" +
           participants
       )
       .setFooter({
-        text: "Scheduling closes ",
+        // Without any time there is no close time to show yet.
+        text: finishTime ? "Scheduling closes " : "Flamingpalm raids",
         iconURL:
           "https://flamingpalm.com/assets/images/logo/FlamingPalmLogoSmall.png",
       })
