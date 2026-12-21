@@ -49,11 +49,7 @@ A Discord bot for the FlamingPalm gaming community, providing raid scheduling, a
 
 3. **Configure environment variables**
 
-   Copy `.env.example` to `.env` and fill in the required values:
-
-   ```bash
-   cp .env.example .env
-   ```
+   Create a `.env` in the project root with the required values:
 
    | Variable | Purpose |
    |---|---|
@@ -200,9 +196,9 @@ logger.error('Something failed', error);
 
 ## Deployment
 
-The project deploys via **CapRover** using the `captain-definition` file. The Docker image uses `node:24-alpine`, installs Manrope fonts, generates the Prisma client, compiles TypeScript, and exposes port 80 for the web API.
+The project deploys via **CapRover** using the `captain-definition` file. The Docker image uses `node:24-alpine`, installs Manrope fonts, generates the Prisma client, compiles TypeScript, builds the Activity, and exposes port 80 for the web API. On start it applies pending database migrations.
 
 ## CI/CD
 
 - **CodeQL** security scanning runs automatically on push and pull requests to `master`
-- Deployment is manual via CapRover git push
+- A push to `master` deploys the live bot automatically via CapRover

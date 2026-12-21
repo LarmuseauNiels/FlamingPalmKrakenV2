@@ -290,33 +290,6 @@ FROM (
                 );
             });
         }
-      /*
-      let BattleBitSquadSize = achievements.find(
-        (achievement) => achievement.Type == "BattleBitSquadSize"
-      );
-      if (BattleBitSquadSize !== null) {
-        members.filter(
-          (m) =>
-            m.presence?.status !== "offline" &&
-            m.user?.bot === false &&
-            (m.presence?.activities?.filter(
-              (a) => a.applicationId == 437355994125959168
-            ).length ?? 0) > 0
-        );
-
-        const groupedMembers = members.reduce((groups, member) => {
-          const key = member.propertyToGroupBy; // Replace 'propertyToGroupBy' with the actual property name you want to group by
-
-          if (!groups[key]) {
-            groups[key] = [];
-          }
-
-          groups[key].push(member);
-
-          return groups;
-        }, {});
-      }
-      */
       })
       .catch((err) =>
         global.client.log("Failed to fetch achievements for check: " + err)

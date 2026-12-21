@@ -29,7 +29,7 @@ FlamingPalmKrakenV2/
 ├── captain-definition        # CapRover Docker config (port 80, node:24-alpine)
 ├── tsconfig.json             # TypeScript config (ES2020, Node16, strict)
 ├── prisma/
-│   ├── schema.prisma         # MySQL schema (25+ models)
+│   ├── schema.prisma         # MySQL schema (30 models)
 │   └── migrations/           # Prisma migration history
 ├── components/
 │   ├── FpgClient.ts          # Extended Discord.js Client — core hub class
@@ -44,11 +44,11 @@ FlamingPalmKrakenV2/
 │   └── AiConversationStore.ts # Persists AI conversations + pending Confirm buttons (AiConversation table)
 ├── events/                   # Discord.js event handlers (10 files)
 ├── interactionHandlers/
-│   ├── commands/             # 23 slash command handlers
-│   ├── buttons/              # 5 button interaction handlers
-│   ├── selects/              # 1 select menu handler
+│   ├── commands/             # 27 slash command handlers
+│   ├── buttons/              # 11 button interaction handlers
+│   ├── selects/              # 4 select menu handlers
 │   ├── contextmenus/         # 3 right-click context menu handlers
-│   └── disabledCommands/     # Archived/disabled commands (not loaded)
+│   └── disabledCommands/     # Archived/disabled commands, e.g. SecretSanta (not loaded, excluded from tsc)
 ├── activity/                 # Discord Activity SPA (Vite + TS) — see docs/ACTIVITY_SETUP.md
 │   └── src/                  # shell.ts (tab bar) + features/<name>.ts per tab; builds to activity/dist
 ├── modules/
@@ -99,11 +99,12 @@ FlamingPalmKrakenV2/
 ├── utils/
 │   ├── logger.ts             # Color-coded logger with Bugsnag integration
 │   ├── scheduleJob.ts        # cron wrapper: no overlapping runs, errors always logged
-│   └── config.ts             # assertRequiredEnv() at boot, envInt() for bounded numeric env vars
+│   └── config.ts             # assertRequiredEnv() at boot, envInt() for bounded numeric env vars, DISCORD_IDS
 ├── assets/                   # Images and badge files for profile generation
 ├── fonts/                    # TTF fonts used by @napi-rs/canvas
 └── .github/workflows/
-    └── codeql.yml            # CodeQL security scanning (push/PR to master)
+    ├── codeql.yml            # CodeQL security scanning (push/PR to master)
+    └── claude.yml            # Claude Code on @claude mentions in issues/PRs
 ```
 
 ---
@@ -157,7 +158,7 @@ const raids = await global.client.prisma.raids.findMany(...);
 ### Prerequisites
 - Node.js 24 (what the Docker image runs; openai 7 needs at least Node 22)
 - MySQL database
-- Copy `.env.example` → `.env` and fill required variables
+- Create a `.env` with the required variables below (there is no `.env.example`)
 
 ### Required Environment Variables
 | Variable | Purpose |
@@ -258,8 +259,8 @@ passed to `new PrismaClient()`. Raw queries (`$queryRaw`) return typed values:
 The project deploys via **CapRover** using the `captain-definition` file. The Docker image:
 1. Uses `node:24-alpine`
 2. Installs Manrope fonts
-3. Runs `npx prisma generate`
-4. Compiles TypeScript
+3. Runs `npx prisma generate`, compiles TypeScript and builds the Activity SPA
+4. Installs ffmpeg and the latest yt-dlp for the music player
 5. Exposes port 80 for the Express web API
 6. Starts with `npm start`, which runs `prisma migrate deploy` (applying any
    pending DB migrations against `DATABASE_URL`) before launching the bot
@@ -350,23 +351,24 @@ With `discord_channel`, the channel name gets the player count as a suffix (`val
   only right after code that guarantees the value, with a comment saying why.
 - Target: ES2020, module resolution: Node16
 - Global declarations for `client` and `bugsnag` are in `index.ts`; `Express.User` (the JWT payload, `AuthUser`, incl. the optional `isAdmin` claim) is declared in `ApiFunctions/Helpers.ts`
-- Use `allowJs: true` — some modules (e.g., `profile.js`) are plain JavaScript
+- `allowJs` + `checkJs` are on, but the only live plain-JS file is `prisma/migrate-deploy.js` (run with `node` directly, before the build); the JS under `disabledCommands/SecretSanta/` is excluded from the build
 
 ### Error Handling
 Always use the custom logger, not `console.log`:
 ```typescript
-import logger from '../utils/logger';
+import { createLogger } from '../utils/logger';
+const log = createLogger('MyModule');
 
 try {
   // ...
 } catch (error) {
-  logger.error('Context description', error);
-  // Automatically reports to Bugsnag in production
+  log.error('Context description', error);
+  // Error instances are reported to Bugsnag automatically
 }
 ```
 All async operations must be wrapped in try/catch. Never let promises fail silently:
 ```typescript
-someAsyncOp().catch(err => logger.error('op failed', err));
+someAsyncOp().catch(err => log.error('op failed', err));
 ```
 
 ### Recurring Jobs
@@ -477,8 +479,10 @@ Key models and their purpose:
 ## CI/CD
 
 - **CodeQL** runs automatically on push/PR to `master` (`.github/workflows/codeql.yml`)
-- No CI test workflow yet — run `npm test` locally before pushing
-- Deployment is manual via CapRover git push
+- **No CI test workflow, by choice** — run `npm test` locally before pushing. Don't add one.
+- **A push to `master` deploys the live bot** (CapRover builds `captain-definition` and
+  restarts with `npm start`, which applies pending migrations). Work on a branch and only
+  merge to `master` what is ready for production.
 
 ---
 
