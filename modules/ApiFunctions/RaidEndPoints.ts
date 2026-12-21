@@ -1,6 +1,7 @@
 import type { Express } from "express";
 import { authenticateAdmin, jsonify, authUser } from "./Helpers";
 import { createLogger } from "../../utils/logger";
+import { RaidScheduler } from "../RaidScheduler";
 
 const log = createLogger("RaidEndPoints");
 
@@ -95,6 +96,11 @@ export function raidEndPoints(app: Express) {
         },
       });
 
+      // A status change can take a confirmed raid off the calendar (or put it
+      // back), and a new title renames its event. Not awaited: the admin
+      // answer must not wait on Google.
+      if (status !== undefined || title !== undefined) void RaidScheduler.syncGoogleCalendar(raidId);
+
       res.send(jsonify(toRaidDto(raid)));
     } catch (err) {
       if ((err as any)?.code === "P2025") return res.status(404).send("Raid not found");
@@ -118,6 +124,7 @@ export function raidEndPoints(app: Express) {
         global.client.prisma.raidAttendees.deleteMany({ where: { RaidId: raidId } }),
         global.client.prisma.raids.delete({ where: { ID: raidId } }),
       ]);
+      RaidScheduler.removeFromGoogleCalendar(raidId);
 
       res.status(204).send();
     } catch (err) {

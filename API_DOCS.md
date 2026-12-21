@@ -363,7 +363,8 @@ that already exists just counts the caller in (no DMs or announcement).
 Admin-only. Closes an Open or Scheduling raid: it moves to Status 4 (Cancelled),
 drops out of `/raids`, the board and the scheduling check, and every attendee
 gets a DM. Closing an open raid also posts a fresh sign-up list in the raid
-channel. Unlike `DELETE /admin/raids/:id`, the raid's rows are kept.
+channel. Unlike `DELETE /admin/raids/:id`, the raid's rows are kept. The
+raid's Google Calendar event, if any, is removed in the background.
 
 - **Auth:** Admin required (`ADMIN_IDS`)
 - **Body:** none
@@ -1067,6 +1068,11 @@ Updates one or more fields on an existing raid. All body fields are optional.
 Any update also resets `lastActivity` to now, so reopening an expired raid
 (`"status": 1`) gives it a fresh `RAID_EXPIRY_DAYS` before it can expire again.
 
+When `status` or `title` is sent, the raid's Google Calendar event is brought in
+line in the background (after the response): added or updated while the raid is
+Scheduled (3) at a selected time, removed in any other status. Calendar errors
+are only logged.
+
 - **Response:** The updated `AdminRaid`
 - **Error responses:**
   - `404 Raid not found`
@@ -1077,7 +1083,8 @@ Any update also resets `lastActivity` to now, so reopening an expired raid
 
 Permanently deletes a raid and cascades the delete to all related data:
 `RaidAvailability` → `RaidSchedulingOption` → `RaidAttendees` → `Raids`.
-All deletes happen in a single transaction.
+All deletes happen in a single transaction. Afterwards the raid's Google
+Calendar event, if any, is removed in the background.
 
 - **Auth:** Admin required
 - **Path parameter:** `id` — the `Raids.ID`

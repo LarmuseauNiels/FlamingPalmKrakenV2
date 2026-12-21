@@ -5,7 +5,9 @@ import { createLogger } from "../utils/logger";
 const log = createLogger("GoogleCalendar");
 
 /**
- * Adds scheduled raids to a Google Calendar (the FlamingPalm community calendar).
+ * Keeps scheduled raids in a Google Calendar (the FlamingPalm community calendar):
+ * confirmed raids are added, and removed again when they are cancelled,
+ * closed, expired or deleted.
  *
  * Auth is a Google service account: share the calendar with the service
  * account's email ("Make changes to events") and give the bot the account's
@@ -47,6 +49,9 @@ export function buildRaidEvent(input: RaidCalendarInput) {
     // A fixed ID per raid makes the insert idempotent: a second attempt for the
     // same raid gets 409 instead of a duplicate event.
     id: raidEventId(input.raidId),
+    // Explicit so that updating an event removed earlier (Google keeps it as
+    // "cancelled" under the same ID) brings it back.
+    status: "confirmed",
     summary: `Raid: ${input.title}`,
     description:
       `Scheduled by the FlamingPalm Kraken bot.\n` +
@@ -94,8 +99,18 @@ export abstract class GoogleCalendar {
       this.key = null;
       return null;
     }
-    this.key = parseServiceAccountKey(raw);
+    try {
+      this.key = parseServiceAccountKey(raw);
+    } catch (err) {
+      // A broken key must not throw into the raid flow; log once and stay off.
+      log.error("Google Calendar sync is off:", err);
+      this.key = null;
+    }
     return this.key;
+  }
+
+  private static eventsUrl(calendarId: string): string {
+    return `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events`;
   }
 
   static isEnabled(): boolean {
@@ -125,8 +140,10 @@ export abstract class GoogleCalendar {
   }
 
   /**
-   * Adds a confirmed raid to the calendar. Returns false when the integration
-   * is off. Throws on API errors; callers treat it as non-fatal.
+   * Adds a confirmed raid to the calendar, or updates its event when one
+   * already exists (also one removed earlier, which Google keeps as
+   * "cancelled" under the same ID). Returns false when the integration is off.
+   * Throws on API errors; callers treat it as non-fatal.
    */
   static async addRaid(input: RaidCalendarInput): Promise<boolean> {
     const key = this.loadKey();
@@ -134,27 +151,59 @@ export abstract class GoogleCalendar {
     if (!key || !calendarId) return false;
 
     const token = await this.accessToken(key);
+    const headers = { Authorization: `Bearer ${token}` };
+    const event = buildRaidEvent(input);
     try {
-      await axios.post(
-        `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events`,
-        buildRaidEvent(input),
-        { headers: { Authorization: `Bearer ${token}` }, timeout: REQUEST_TIMEOUT_MS }
-      );
+      await axios.post(this.eventsUrl(calendarId), event, { headers, timeout: REQUEST_TIMEOUT_MS });
+      log.info(`Added raid ${input.raidId} to Google Calendar`);
+      return true;
     } catch (err) {
-      if (isAxiosError(err) && err.response?.status === 409) {
-        log.info(`Calendar event for raid ${input.raidId} already exists`);
-        return true;
-      }
-      if (isAxiosError(err) && err.response) {
-        // Google's error body says what's wrong (e.g. calendar not shared with
-        // the service account); the bare axios message doesn't.
-        throw new Error(
-          `Google Calendar returned ${err.response.status}: ${JSON.stringify(err.response.data?.error ?? err.response.data)}`
-        );
-      }
-      throw err;
+      if (!(isAxiosError(err) && err.response?.status === 409)) throw describeError(err);
     }
-    log.info(`Added raid ${input.raidId} to Google Calendar`);
+    try {
+      await axios.put(`${this.eventsUrl(calendarId)}/${event.id}`, event, { headers, timeout: REQUEST_TIMEOUT_MS });
+    } catch (err) {
+      throw describeError(err);
+    }
+    log.info(`Updated the Google Calendar event of raid ${input.raidId}`);
     return true;
   }
+
+  /**
+   * Removes a raid's event. An event that doesn't exist (404) or is already
+   * deleted (410) counts as removed. Returns false when the integration is
+   * off. Throws on other API errors; callers treat it as non-fatal.
+   */
+  static async removeRaid(raidId: number): Promise<boolean> {
+    const key = this.loadKey();
+    const calendarId = process.env.GOOGLE_CALENDAR_ID?.trim();
+    if (!key || !calendarId) return false;
+
+    const token = await this.accessToken(key);
+    try {
+      await axios.delete(`${this.eventsUrl(calendarId)}/${raidEventId(raidId)}`, {
+        headers: { Authorization: `Bearer ${token}` },
+        timeout: REQUEST_TIMEOUT_MS,
+      });
+    } catch (err) {
+      const status = isAxiosError(err) ? err.response?.status : undefined;
+      if (status === 404 || status === 410) return true;
+      throw describeError(err);
+    }
+    log.info(`Removed raid ${raidId} from Google Calendar`);
+    return true;
+  }
+}
+
+/**
+ * Google's error body says what's wrong (e.g. calendar not shared with the
+ * service account); the bare axios message doesn't.
+ */
+function describeError(err: unknown): unknown {
+  if (isAxiosError(err) && err.response) {
+    return new Error(
+      `Google Calendar returned ${err.response.status}: ${JSON.stringify(err.response.data?.error ?? err.response.data)}`
+    );
+  }
+  return err;
 }

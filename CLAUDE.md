@@ -411,7 +411,7 @@ handler are reported and answered with an ephemeral error message by `interactio
 | `modules/RaidModule.ts` | All raid database operations |
 | `modules/RaidScheduler.ts` | Scheduling lifecycle (polls → scheduling → confirmation); `expireStaleRaids()` closes raids idle for `RAID_EXPIRY_DAYS` (runs every 15 min from `statistics.ts`). Anything that changes a raid's attendees or votes must call `RaidModule.touchRaid()` |
 | `modules/RaidEmbeds.ts` | All raid-related Discord embeds |
-| `modules/GoogleCalendar.ts` | Adds confirmed raids to the Google Calendar (service-account JWT via `jsonwebtoken` + axios, no googleapis dependency). Event ID `fpgraid<raidId>` makes the insert idempotent |
+| `modules/GoogleCalendar.ts` | Keeps confirmed raids in the Google Calendar (service-account JWT via `jsonwebtoken` + axios, no googleapis dependency). Event ID `fpgraid<raidId>`: `addRaid` inserts or (409) updates, `removeRaid` deletes (404/410 = already gone). Anything that moves a raid out of Status 3 or deletes it must call `RaidScheduler.removeFromGoogleCalendar()`; admin edits call `RaidScheduler.syncGoogleCalendar()`. Calendar calls are fire-and-forget and never block the Discord flow |
 | `modules/AchievementsModule.ts` | Achievement logic + canvas profile image generation |
 | `modules/WebApi.ts` | Express app, Passport OAuth, JWT auth middleware |
 | `modules/PelicanStatusMonitor.ts` | Pelican panel game server status + Discord embeds |

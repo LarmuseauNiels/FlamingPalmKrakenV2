@@ -130,6 +130,9 @@ If every suggested time has passed without one reaching enough votes, the raid i
 
 - Everyone receives a cancellation DM explaining that no suitable time was found.
 - The raid moves to **Cancelled** status and disappears from the `/raids` list.
+- If it was on the FlamingPalm Google Calendar, its event is removed (the same
+  happens when a raid expires, is closed by an admin, or is deleted or moved out
+  of Scheduled from the admin panel).
 - To try again, someone needs to create a new raid with `/create-raid`.
 
 ---

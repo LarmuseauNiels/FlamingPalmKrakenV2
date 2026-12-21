@@ -33,6 +33,17 @@ function minPlayersOf(raid: Pick<Raids, "MinPlayers">): number {
 /** Open/Scheduling raids with no activity for this many days are expired. */
 export const RAID_EXPIRY_DAYS = envInt("RAID_EXPIRY_DAYS", 21, 1, 365);
 
+/**
+ * What the Google Calendar should hold for a raid: its event while it is
+ * Scheduled (3) at a selected time, nothing in any other state. Pure, for tests.
+ */
+export function calendarActionFor(
+  raid: Pick<Raids, "Status"> & { RaidSchedulingOption: Pick<RaidSchedulingOption, "IsSelected" | "Timestamp">[] }
+): { action: "add"; start: Date } | { action: "remove" } {
+  const start = raid.RaidSchedulingOption.find((o) => o.IsSelected)?.Timestamp;
+  return raid.Status === 3 && start ? { action: "add", start } : { action: "remove" };
+}
+
 /** A rule the caller broke (not a server fault) — safe to show to the user. */
 export class RaidRuleError extends Error {}
 
@@ -631,6 +642,42 @@ export abstract class RaidScheduler {
   }
 
   /**
+   * Takes a raid off the Google Calendar after it left the Scheduled state
+   * (cancelled, closed, expired, deleted). Fire-and-forget and never throws:
+   * the Discord flow must not wait on, or fail because of, the calendar.
+   * Raids that never got an event are a harmless 404.
+   */
+  static removeFromGoogleCalendar(raidId: number): void {
+    if (!GoogleCalendar.isEnabled()) return;
+    GoogleCalendar.removeRaid(raidId).catch((err) =>
+      log.error("Failed to remove raid " + raidId + " from Google Calendar:", err)
+    );
+  }
+
+  /**
+   * Brings a raid's calendar event in line with the database after an edit
+   * that may change its state, title or time (the admin API): adds or updates
+   * the event while it is Scheduled, removes it otherwise. Never throws.
+   */
+  static async syncGoogleCalendar(raidId: number): Promise<void> {
+    if (!GoogleCalendar.isEnabled()) return;
+    try {
+      const raid = await global.client.prisma.raids.findUnique({
+        where: { ID: raidId },
+        include: { RaidAttendees: true, RaidSchedulingOption: { where: { IsSelected: true } } },
+      });
+      const plan = raid ? calendarActionFor(raid) : { action: "remove" as const };
+      if (raid && plan.action === "add") {
+        await this.addToGoogleCalendar(raid, RaidEmbeds.title(raid), plan.start);
+      } else {
+        await GoogleCalendar.removeRaid(raidId);
+      }
+    } catch (err) {
+      log.error("Failed to sync raid " + raidId + " to Google Calendar:", err);
+    }
+  }
+
+  /**
    * Expires Open (1) and Scheduling (2) raids with no activity for
    * RAID_EXPIRY_DAYS: they move to Status 4, which drops them from /raids,
    * the raid board and the scheduling check. Each raid is claimed with a
@@ -652,6 +699,7 @@ export abstract class RaidScheduler {
       });
       if (claimed.count === 0) continue;
       if (raid.Status === 1) expiredOpen = true;
+      this.removeFromGoogleCalendar(raid.ID);
 
       log.info(`Expired raid ${raid.ID} (${raid.Title}): no activity since ${raid.LastActivity.toISOString()}`);
       global.client.log(
@@ -697,6 +745,7 @@ export abstract class RaidScheduler {
       throw new RaidRuleError("This raid is no longer open or picking a time.");
     }
 
+    this.removeFromGoogleCalendar(raid.ID);
     log.info(`Raid ${raid.ID} (${raid.Title}) closed by admin ${adminId}`);
     global.client.log(`Raid ${raid.ID} closed by <@${adminId}>: ${raid.Title}`);
     this.notifyClosed(
@@ -764,6 +813,7 @@ export abstract class RaidScheduler {
       where: { ID: raid.ID },
       data: { Status: 4 },
     });
+    this.removeFromGoogleCalendar(raid.ID);
     global.client.log("Raid " + raid.ID + " failed scheduling: " + raid.Title);
   }
 }
