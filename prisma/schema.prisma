@@ -102,6 +102,23 @@ model SSSender {
   Members Members  @relation(fields: [ID], references: [ID], onUpdate: Restrict, map: "SSSender_Members_ID_fk")
 }
 
+/// VoiceConnected rolled up per member per day by modules/StatsRetention.ts,
+/// so raw 15-minute samples can be deleted after STATS_RETENTION_DAYS while
+/// "last seen", the info chart and the year overview keep all history. Holds
+/// every day up to and including MAX(Day); later days are still raw only.
+model VoiceDailyActivity {
+  MemberId String   @db.VarChar(25)
+  /// DATE(TimeStamp) of the raw rows, in the database session time zone.
+  Day      DateTime @db.Date
+  /// Number of 15-minute VoiceConnected samples that day (4 = one hour).
+  Samples  Int
+  /// Latest raw TimeStamp of that day.
+  LastSeen DateTime @default(now()) @db.Timestamp(0)
+
+  @@id([MemberId, Day])
+  @@index([Day], map: "VoiceDailyActivity_Day_index")
+}
+
 model VoiceConnected {
   ID          String   @db.VarChar(25)
   TimeStamp   DateTime @default(now()) @db.Timestamp(0)
@@ -168,6 +185,8 @@ model Presence {
   Members       Members?  @relation(fields: [userID], references: [ID], onDelete: Restrict, onUpdate: Restrict, map: "Presence_Members_ID_fk")
 
   @@index([userID], map: "Presence_Members_ID_fk")
+  /// Lets the retention job delete old rows in small batches without a table scan.
+  @@index([TimeStamp], map: "Presence_TimeStamp_index")
 }
 
 model Achievement_History {

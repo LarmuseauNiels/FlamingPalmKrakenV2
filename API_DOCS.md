@@ -700,7 +700,10 @@ Intended for admin dashboards / activity graphs.
 ]
 ```
 
-`activity` is the number of `VoiceConnected` log entries for that day.
+`activity` is the number of 15-minute voice samples for that day, ordered by
+date. Raw `VoiceConnected` rows are pruned after `STATS_RETENTION_DAYS`; the count
+comes from the `VoiceDailyActivity` rollup plus the raw rows not rolled up yet,
+so it covers the whole year whatever the retention.
 `date` is the MySQL `DATE` as Prisma returns it from `$queryRaw`: a `Date`,
 serialised as an ISO timestamp at UTC midnight of that (database-session) day.
 Read the day with `toISOString().slice(0, 10)`, not local-time getters.
@@ -890,7 +893,7 @@ timestamp, and join date.
 | `username` | Server display name (falls back to Discord ID if unset) |
 | `avatar` | Discord avatar hash (empty string if not set) |
 | `points` | Current `Points.TotalPoints` balance |
-| `lastSeen` | Timestamp of most recent `VoiceConnected` event; `null` if never seen |
+| `lastSeen` | Timestamp of the most recent voice sample, including history whose raw `VoiceConnected` rows were pruned (kept per day in `VoiceDailyActivity`); `null` if never seen |
 | `joinDate` | Timestamp of earliest `PointHistory` entry; `null` if no history |
 
 ---

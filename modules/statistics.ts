@@ -3,6 +3,7 @@ import { RaidScheduler } from "./RaidScheduler";
 import { FpgClient } from "../components/FpgClient";
 import { createLogger } from "../utils/logger";
 import { scheduleJob } from "../utils/scheduleJob";
+import { startStatsRetention } from "./StatsRetention";
 
 const log = createLogger("Statistics");
 
@@ -66,6 +67,8 @@ module.exports = async function (client: FpgClient) {
   }
 
   scheduleJob("Statistics", STATISTICS_CRON, () => runStatistics(client, knownMemberIds));
+  // Rolls up and prunes the raw rows this module writes every 15 minutes.
+  startStatsRetention(client.prisma);
 };
 
 /**

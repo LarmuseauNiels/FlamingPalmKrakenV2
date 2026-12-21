@@ -1,6 +1,7 @@
 import type { Express } from "express";
 import { jsonify, authenticateAdmin, prismaErrorCode } from "./Helpers";
 import { createLogger } from "../../utils/logger";
+import { lastSeenInVoice, voiceActivityThisYear } from "../VoiceActivity";
 
 const log = createLogger("AdminEndPoints");
 
@@ -17,11 +18,6 @@ function toShopItemDto(reward: any) {
   };
 }
 
-interface yearOverviewItem {
-  date: string;
-  activity: number;
-}
-
 export function adminEndPoints(app: Express) {
   let apiPrefix = "/admin/";
 
@@ -30,9 +26,8 @@ export function adminEndPoints(app: Express) {
     apiPrefix + "yearOverview",
     authenticateAdmin,
     async function (req, res) {
-      let results: yearOverviewItem[] = await globalThis.client.prisma
-        .$queryRaw`select date(timestamp) as date,count(*) as activity from VoiceConnected  WHERE year(VoiceConnected.TimeStamp) = year(curdate())  group by date(timestamp)`;
-      res.send(jsonify(results));
+      // Rollup + recent raw rows: raw VoiceConnected is pruned after STATS_RETENTION_DAYS.
+      res.send(jsonify(await voiceActivityThisYear(global.client.prisma)));
     }
   );
 
@@ -350,6 +345,9 @@ export function adminEndPoints(app: Express) {
   // GET admin/members — list all members with stats
   app.get(apiPrefix + "members", authenticateAdmin, async function (req, res) {
     try {
+      // Raw VoiceConnected is pruned after STATS_RETENTION_DAYS; this also
+      // reads the daily rollup, so members idle longer keep their last seen.
+      const lastSeenPromise = lastSeenInVoice(global.client.prisma);
       const members = await global.client.prisma.members.findMany({
         select: {
           ID: true,
@@ -357,11 +355,6 @@ export function adminEndPoints(app: Express) {
           avatar: true,
           Points: {
             select: { TotalPoints: true },
-          },
-          VoiceConnected: {
-            orderBy: { TimeStamp: "desc" } as any,
-            take: 1,
-            select: { TimeStamp: true },
           },
           PointHistory: {
             orderBy: { TimeStamp: "asc" } as any,
@@ -371,12 +364,13 @@ export function adminEndPoints(app: Express) {
         },
       });
 
+      const lastSeen = await lastSeenPromise;
       const result = members.map((m) => ({
         userid: m.ID,
         username: m.DisplayName ?? m.ID,
         avatar: m.avatar ?? "",
         points: m.Points?.TotalPoints ?? 0,
-        lastSeen: m.VoiceConnected[0]?.TimeStamp ?? null,
+        lastSeen: lastSeen.get(m.ID) ?? null,
         joinDate: m.PointHistory[0]?.TimeStamp ?? null,
       }));
 

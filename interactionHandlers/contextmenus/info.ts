@@ -8,6 +8,7 @@ import {
 } from "discord.js";
 import { IHandler } from "../../interfaces/IHandler";
 import { createLogger } from "../../utils/logger";
+import { voiceHoursByDay } from "../../modules/VoiceActivity";
 
 const log = createLogger("InfoHandler");
 
@@ -36,13 +37,8 @@ export default class InfoHandler implements IHandler {
       },
     });
 
-    const lastOnline = await global.client.prisma.$queryRaw<{ date: string; hours: number }[]>`
-      select DATE_FORMAT(date(TimeStamp), '%Y-%m-%d' ) as date, count(*)/4 as hours  
-      from VoiceConnected 
-      where ID = ${interaction.targetId}
-      group by DATE_FORMAT(date(TimeStamp), '%Y-%m-%d' ) 
-      order by date desc 
-      limit 10`;
+    // Last 10 days with voice activity, from the daily rollup and recent raw rows.
+    const lastOnline = await voiceHoursByDay(global.client.prisma, interaction.targetId, 10);
 
     lastOnline.reverse();
     const labels = lastOnline.map((x) => x.date).join(",");

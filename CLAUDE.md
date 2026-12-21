@@ -185,6 +185,7 @@ const raids = await global.client.prisma.raids.findMany(...);
 | `RAID_EXPIRY_DAYS` | Days without activity (sign-up, leave, vote, time suggestion) after which an Open/Scheduling raid expires to Status 4 (optional, default 21) |
 | `RAID_VOICE_CHANNEL_ID` | Voice channel linked in raid reminders (optional; falls back to the LFG channel) |
 | `GOOGLE_CALENDAR_ID` | Google Calendar that confirmed raids are added to — the "Flaming Palm" calendar is `3k8144vff7vu2rt7bh3redcn4c@group.calendar.google.com` (optional; off when unset) |
+| `STATS_RETENTION_DAYS` | Days raw `Presence` and `VoiceConnected` rows are kept before the daily job deletes them (optional, default 400, min 30). Voice history is rolled up per day into `VoiceDailyActivity` first, so last seen, the info chart and the year overview keep all of it; only `/give-event`'s hour-precise lookup is limited to this window |
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | Service account JSON key, **base64-encoded** (raw also accepted). Share the calendar with the account's `client_email` with "Make changes to events" (optional; off when unset) |
 | `ISLANDER_AWARD_POINTS` | `true` to award community Points for Islander milestones (optional, default off) |
 | `ISLANDER_POINTS_EXCHANGE` | `true` to enable the Points→island-Currency exchange button (optional, default off) |
@@ -412,6 +413,8 @@ handler are reported and answered with an ephemeral error message by `interactio
 | `modules/RaidScheduler.ts` | Scheduling lifecycle (polls → scheduling → confirmation); `expireStaleRaids()` closes raids idle for `RAID_EXPIRY_DAYS` (runs every 15 min from `statistics.ts`). Anything that changes a raid's attendees or votes must call `RaidModule.touchRaid()` |
 | `modules/RaidEmbeds.ts` | All raid-related Discord embeds |
 | `modules/GoogleCalendar.ts` | Keeps confirmed raids in the Google Calendar (service-account JWT via `jsonwebtoken` + axios, no googleapis dependency). Event ID `fpgraid<raidId>`: `addRaid` inserts or (409) updates, `removeRaid` deletes (404/410 = already gone). Anything that moves a raid out of Status 3 or deletes it must call `RaidScheduler.removeFromGoogleCalendar()`; admin edits call `RaidScheduler.syncGoogleCalendar()`. Calendar calls are fire-and-forget and never block the Discord flow |
+| `modules/StatsRetention.ts` | Daily 04:40 job (started from `statistics.ts`): rolls finished days of `VoiceConnected` into `VoiceDailyActivity`, then deletes raw `Presence`/`VoiceConnected` rows older than `STATS_RETENTION_DAYS` in 10k-row batches (≤100 batches per table per run). Raw voice rows are only deleted once their day is rolled up |
+| `modules/VoiceActivity.ts` | Voice history readers (last seen, hours per day, year overview) over rollup + not-yet-rolled raw rows. Read voice history through these, not `VoiceConnected` directly, unless you only need the last `STATS_RETENTION_DAYS` |
 | `modules/AchievementsModule.ts` | Achievement logic + canvas profile image generation |
 | `modules/WebApi.ts` | Express app, Passport OAuth, JWT auth middleware |
 | `modules/PelicanStatusMonitor.ts` | Pelican panel game server status + Discord embeds |
@@ -444,7 +447,9 @@ Key models and their purpose:
 | `RaidSchedulingOption` | Time options for scheduling polls |
 | `Reward` / `RewardItem` | Shop rewards and redemptions |
 | `Channel` | Tracked Discord channels |
-| `Presence` | Game activity tracking |
+| `Presence` | Game activity samples every 15 min (no reader in the bot; pruned after `STATS_RETENTION_DAYS`) |
+| `VoiceConnected` | Voice channel samples every 15 min (pruned after `STATS_RETENTION_DAYS`) |
+| `VoiceDailyActivity` | `VoiceConnected` rolled up per member per day; kept forever |
 | `i_Island` / `i_Building` / `i_Unit` | Island game mechanics |
 | `Login_History` | Web login audit trail |
 | `AiConversation` | Kraken AI chat history + pending Confirm-button actions, keyed by bot message ID (pruned after 24h) |

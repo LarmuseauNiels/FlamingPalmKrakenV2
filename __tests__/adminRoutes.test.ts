@@ -142,7 +142,10 @@ let base: string;
 before(() => {
   // Only GET /admin/yearOverview reaches a handler below; give it a fake Prisma.
   (globalThis as any).client = {
-    prisma: { $queryRaw: async () => [{ date: "2026-01-01", activity: BigInt(3) }] },
+    prisma: {
+      $queryRaw: async () => [{ date: "2026-01-01", activity: BigInt(3) }],
+      $queryRawUnsafe: async () => [{ date: "2026-01-01", activity: BigInt(3) }],
+    },
   };
   server = buildApp().listen(0);
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

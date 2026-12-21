@@ -75,6 +75,7 @@ A Discord bot for the FlamingPalm gaming community, providing raid scheduling, a
    | `ACTIVITY_ENABLED` | `true` to enable the Discord Activity (store, raid board links in scheduling DMs) (optional) |
    | `RAID_REMINDER_MINUTES` | Minutes before a raid that attendees get a reminder DM (optional, default 30) |
    | `RAID_VOICE_CHANNEL_ID` | Voice channel linked in raid reminders (optional, defaults to LFG) |
+   | `STATS_RETENTION_DAYS` | Days raw presence/voice samples are kept; older voice history stays as daily totals (optional, default 400) |
 | `YTDLP_PATH` / `FFMPEG_PATH` | Music player binaries (optional, default `yt-dlp` / `ffmpeg` on `PATH`) |
 | `CAPROVER_GIT_COMMIT_SHA` | Version tracking (optional) |
 
