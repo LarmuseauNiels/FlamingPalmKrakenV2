@@ -21,7 +21,9 @@ export async function voiceHoursByDay(
        UNION ALL
        SELECT DATE_FORMAT(DATE(TimeStamp), '%Y-%m-%d') AS date, COUNT(*) AS Samples FROM VoiceConnected
        WHERE ID = ? AND TimeStamp >= ${ROLLED_UP_UNTIL_SQL}
-       GROUP BY DATE(TimeStamp)
+       -- The selected expression itself: MySQL's ONLY_FULL_GROUP_BY (on by
+       -- default) rejects GROUP BY DATE(TimeStamp) for a DATE_FORMAT column.
+       GROUP BY DATE_FORMAT(DATE(TimeStamp), '%Y-%m-%d')
      ) AS days
      ORDER BY date DESC
      LIMIT ${Math.trunc(limit)}`,
