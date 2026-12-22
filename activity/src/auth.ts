@@ -7,6 +7,8 @@ export interface Session {
   token: string;
   userId: string;
   username: string;
+  /** Discord avatar hash, null for the default avatar. */
+  avatar: string | null;
 }
 
 interface ActivityConfig {
@@ -57,5 +59,11 @@ export async function connect(): Promise<Session> {
   const displayName =
     (auth.user as { global_name?: string | null }).global_name ?? auth.user.username;
 
-  return { sdk, token, userId: auth.user.id, username: displayName };
+  return {
+    sdk,
+    token,
+    userId: auth.user.id,
+    username: displayName,
+    avatar: auth.user.avatar ?? null,
+  };
 }

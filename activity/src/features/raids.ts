@@ -13,99 +13,120 @@ import {
   type RaidOption,
   type RaidSummary,
 } from "../api";
-import { apiUrl } from "../http";
+import { icon } from "../icons";
 import type { Feature } from "../shell";
-import { describe, renderError, renderStatus, toast } from "../ui";
+import {
+  avatar,
+  bar,
+  button,
+  confirmButton,
+  describe,
+  el,
+  emptyState,
+  initial,
+  pageHead,
+  plural,
+  renderError,
+  renderSkeleton,
+  tint,
+  toast,
+} from "../ui";
 
 /** How often an open board re-reads votes, so everyone sees each other live. */
 const POLL_MS = 4000;
-/** How long a "Confirm?" button stays armed after the first click. */
-const CONFIRM_MS = 4000;
-
-function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className?: string,
-  text?: string
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
+/** Faces shown on a time slot before the rest becomes "+N". */
+const MAX_FACES = 6;
 
 // ─── Raid list ───────────────────────────────────────────────────────────────
 
+/** Navigation inside the tab: a failed load offers a retry of the same page. */
+function goToList(view: HTMLElement, session: Session): void {
+  showList(view, session).catch((err) =>
+    renderError(describe(err), view, () => goToList(view, session))
+  );
+}
+
+function goToBoard(view: HTMLElement, session: Session, raidId: number): void {
+  showBoard(view, session, raidId).catch((err) =>
+    renderError(describe(err), view, () => goToBoard(view, session, raidId))
+  );
+}
+
 async function showList(view: HTMLElement, session: Session): Promise<void> {
-  renderStatus("Loading raids…", view);
+  renderSkeleton(view, "rows", "Loading raids…");
   const raids = await getRaids(session.token);
-
-  const toolbar = el("div", "toolbar");
-  const newRaid = el("button", undefined, "+ New raid");
-  toolbar.append(el("h2", undefined, "Raids"), newRaid);
-
-  const form = createForm(session, () => {
-    showList(view, session).catch((err) => renderError(describe(err), view));
-  });
-  form.hidden = true;
-  newRaid.addEventListener("click", () => {
-    form.hidden = !form.hidden;
-    newRaid.textContent = form.hidden ? "+ New raid" : "Cancel";
-    if (!form.hidden) form.querySelector("input")?.focus();
-  });
-
   const scheduling = raids.filter((r) => r.status === RaidStatus.Scheduling);
   const open = raids.filter((r) => r.status === RaidStatus.Open);
+  const reload = (): void => goToList(view, session);
 
-  const reload = (): void => {
-    showList(view, session).catch((err) => renderError(describe(err), view));
+  const form = createForm(session, reload);
+  form.hidden = true;
+  const newRaid = button("New raid", "", "plus");
+  const toggleForm = (show: boolean): void => {
+    form.hidden = !show;
+    newRaid.hidden = show;
+    if (show) form.querySelector("input")?.focus();
+    else newRaid.focus();
   };
+  newRaid.addEventListener("click", () => toggleForm(true));
+  form.addEventListener("reset", () => toggleForm(false));
 
-  const sections: HTMLElement[] = [toolbar, form];
-  sections.push(
-    listSection(
-      "Picking a time",
-      scheduling,
-      "No raids are picking a time right now.",
-      session,
-      reload,
-      (raid) => {
-        const button = el("button", undefined, "Open board");
-        button.addEventListener("click", () => {
-          showBoard(view, session, raid.id).catch((err) => renderError(describe(err), view));
-        });
-        return button;
-      }
-    )
-  );
-  sections.push(
-    listSection(
-      "Open for sign-ups",
-      open,
-      "No raids are open. Start one with /create-raid.",
-      session,
-      reload,
-      (raid) => {
-        const button = el("button", undefined, raid.attending ? "Joined" : "Join");
-        button.disabled = raid.attending;
-        button.addEventListener("click", () => {
-          button.disabled = true;
+  const subtitle =
+    raids.length === 0
+      ? "Get a group together and find a time that works."
+      : [
+          scheduling.length > 0 && `${scheduling.length} picking a time`,
+          open.length > 0 && `${open.length} open for sign-ups`,
+        ]
+          .filter(Boolean)
+          .join(" · ");
+  const page: HTMLElement[] = [pageHead("Raids", subtitle, newRaid), form];
+
+  if (raids.length === 0) {
+    const start = button("Start a raid", "", "plus");
+    start.addEventListener("click", () => toggleForm(true));
+    page.push(
+      emptyState("swords", "No raids yet", "Pick a game and a group size, and others can sign up.", start)
+    );
+  }
+
+  if (scheduling.length > 0) {
+    page.push(
+      listSection("Picking a time", scheduling, session, reload, (raid) => {
+        // Voting is only for people who signed up; everyone else can watch.
+        const go = raid.attending
+          ? button("Pick times", "", "calendar")
+          : button("View board", "secondary", "calendar");
+        go.addEventListener("click", () => goToBoard(view, session, raid.id));
+        return go;
+      })
+    );
+  }
+
+  if (open.length > 0) {
+    page.push(
+      listSection("Open for sign-ups", open, session, reload, (raid) => {
+        if (raid.attending) return null;
+        const join = button("Join", "", "plus");
+        join.addEventListener("click", () => {
+          join.disabled = true;
           joinRaid(session.token, raid.id)
             .then(() => toast(`You joined ${raid.title}.`))
             .catch((err) => toast(describe(err), "bad"))
             // Joining can push a raid into scheduling, so re-read the list.
-            .finally(() => showList(view, session).catch((err) => renderError(describe(err), view)));
+            .finally(reload);
         });
-        return button;
-      }
-    )
-  );
+        return join;
+      })
+    );
+  }
 
-  view.replaceChildren(...sections);
+  view.replaceChildren(...page);
 }
 
 /** The same two fields as /create-raid. */
 function createForm(session: Session, onCreated: () => void): HTMLFormElement {
-  const form = el("form", "create-raid");
+  const form = el("form", "panel create-raid");
 
   const titleLabel = el("label", undefined, "Game or raid");
   const title = el("input");
@@ -123,8 +144,10 @@ function createForm(session: Session, onCreated: () => void): HTMLFormElement {
   players.value = "4";
   playersLabel.append(players);
 
-  const submit = el("button", undefined, "Create");
+  const submit = button("Create raid");
   submit.type = "submit";
+  const cancel = button("Cancel", "ghost");
+  cancel.type = "reset";
 
   const hint = el(
     "p",
@@ -132,7 +155,7 @@ function createForm(session: Session, onCreated: () => void): HTMLFormElement {
     "You'll be signed up as the first player. Once enough people join, the board opens to pick a time."
   );
 
-  form.append(titleLabel, playersLabel, submit, hint);
+  form.append(titleLabel, playersLabel, submit, cancel, hint);
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -153,35 +176,54 @@ function createForm(session: Session, onCreated: () => void): HTMLFormElement {
 function listSection(
   heading: string,
   raids: RaidSummary[],
-  emptyText: string,
   session: Session,
   onClosed: () => void,
-  action: (raid: RaidSummary) => HTMLElement
+  /** The row's main button, or null when there's nothing to do. */
+  action: (raid: RaidSummary) => HTMLElement | null
 ): HTMLElement {
   const section = el("section", "raid-section");
-  section.append(el("h3", undefined, heading));
-
-  if (raids.length === 0) {
-    section.append(el("p", "muted", emptyText));
-    return section;
-  }
+  section.append(el("h3", "section-label", heading));
 
   for (const raid of raids) {
     const row = el("article", "raid-row");
+    tint(row, raid.title);
+    const emblem = el("span", "emblem", initial(raid.title));
+    emblem.setAttribute("aria-hidden", "true");
+
     const text = el("div", "raid-text");
-    const title = el("span", "raid-title", raid.title);
-    if (raid.attending) title.append(el("span", "pill", "you're in"));
+    const head = el("div", "raid-head");
+    head.append(el("h4", "raid-title", raid.title));
+    if (raid.attending) {
+      const pill = el("span", "pill");
+      pill.append(icon("check"), "You're in");
+      head.append(pill);
+    }
+    text.append(head);
 
-    const meta =
-      raid.status === RaidStatus.Open
-        ? `${raid.attendeeCount}/${raid.minPlayers} signed up`
-        : `${raid.attendeeCount} signed up · needs ${raid.minPlayers} on one time`;
-    text.append(title, el("span", "muted", meta));
+    if (raid.status === RaidStatus.Open) {
+      const missing = raid.minPlayers - raid.attendeeCount;
+      const meta = el("div", "raid-progress");
+      meta.append(
+        bar(raid.attendeeCount / raid.minPlayers),
+        el(
+          "span",
+          "muted",
+          `${raid.attendeeCount}/${raid.minPlayers} signed up` + (missing > 0 ? ` · ${missing} to go` : "")
+        )
+      );
+      text.append(meta);
+    } else {
+      text.append(
+        el("span", "muted", `${raid.attendeeCount} signed up · needs ${raid.minPlayers} on one time`)
+      );
+    }
 
+    row.append(emblem, text);
     const actions = el("div", "raid-actions");
-    actions.append(action(raid));
     if (raid.canClose) actions.append(closeButton(session, raid.id, raid.title, onClosed));
-    row.append(text, actions);
+    const main = action(raid);
+    if (main) actions.append(main);
+    if (actions.childElementCount > 0) row.append(actions);
     section.append(row);
   }
   return section;
@@ -194,43 +236,50 @@ const dayFormat = new Intl.DateTimeFormat(undefined, {
   day: "numeric",
   month: "short",
 });
-const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
+const timeFormat = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
 const fullFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "full", timeStyle: "short" });
 
 async function showBoard(view: HTMLElement, session: Session, raidId: number): Promise<void> {
-  renderStatus("Loading the board…", view);
+  renderSkeleton(view, "cards", "Loading the board…");
   let board: RaidBoard = await getRaidBoard(session.token, raidId);
   let lastJson = JSON.stringify(board);
 
   /** Votes this viewer just clicked, shown before the server confirms them. */
   const pending = new Map<number, boolean>();
 
-  const toolbar = el("div", "toolbar");
-  const back = el("button", "ghost", "← Raids");
-  back.addEventListener("click", () => {
-    showList(view, session).catch((err) => renderError(describe(err), view));
-  });
-  const title = el("h2");
-  const close = closeButton(session, raidId, board.title, () => {
-    showList(view, session).catch((err) => renderError(describe(err), view));
-  });
-  toolbar.append(back, title, close);
+  const back = button("All raids", "ghost back", "back");
+  back.addEventListener("click", () => goToList(view, session));
 
-  const summary = el("p", "board-summary");
+  const hero = el("section", "panel hero");
+  tint(hero, board.title);
+  const emblem = el("span", "emblem", initial(board.title));
+  emblem.setAttribute("aria-hidden", "true");
+  const heroText = el("div", "hero-text");
+  const status = el("span", "hero-status");
+  const title = el("h2");
+  const summary = el("p", "muted");
+  heroText.append(status, title, summary);
+  const close = closeButton(session, raidId, board.title, () => goToList(view, session));
+  hero.append(emblem, heroText, close);
+
+  const peopleLabel = el("h3", "section-label");
   const people = el("div", "people");
   const grid = el("div", "board-grid");
 
   // Built once and only shown/hidden by draw(), so a poll never wipes a time
   // the viewer is halfway through typing.
-  const form = el("form", "suggest");
+  const form = el("form", "panel suggest");
   const input = el("input");
   input.type = "datetime-local";
   input.required = true;
-  const submit = el("button", undefined, "Suggest time");
+  input.id = "suggest-time";
+  const label = el("label", undefined, "Can't make any of these? Suggest another time.");
+  label.htmlFor = input.id;
+  const submit = button("Suggest time", "secondary", "plus");
   submit.type = "submit";
-  form.append(el("label", undefined, "Can't make any of these?"), input, submit);
+  form.append(label, input, submit);
 
-  view.replaceChildren(toolbar, summary, people, grid, form);
+  view.replaceChildren(back, hero, peopleLabel, people, grid, form);
 
   const isIn = (option: RaidOption): boolean =>
     pending.get(option.id) ?? option.voters.includes(session.userId);
@@ -247,14 +296,21 @@ async function showBoard(view: HTMLElement, session: Session, raidId: number): P
     title.textContent = board.title;
     close.hidden = !board.canClose;
     summary.textContent = describeBoard(board);
+    hero.dataset.status = String(board.status);
+    status.textContent = STATUS_LABELS[board.status] ?? "";
 
     // Who's signed up — dimmed until they've marked at least one time, so it's
     // obvious whose answer the raid is still waiting on.
     const voted = new Set(board.options.flatMap(votersOf));
+    peopleLabel.textContent =
+      board.status === RaidStatus.Scheduling
+        ? `${voted.size} of ${plural(board.attendees.length, "player")} voted`
+        : plural(board.attendees.length, "player");
     people.replaceChildren(
       ...board.attendees.map((a) => {
-        const chip = el("span", voted.has(a.id) ? "person" : "person waiting");
-        chip.title = voted.has(a.id) ? a.name : `${a.name} hasn't picked any times yet`;
+        const waiting = board.status === RaidStatus.Scheduling && !voted.has(a.id);
+        const chip = el("span", waiting ? "person waiting" : "person");
+        chip.title = waiting ? `${a.name} hasn't picked any times yet` : a.name;
         chip.append(avatar(a), el("span", undefined, a.id === session.userId ? "You" : a.name));
         return chip;
       })
@@ -267,14 +323,25 @@ async function showBoard(view: HTMLElement, session: Session, raidId: number): P
       days.set(key, [...(days.get(key) ?? []), option]);
     }
 
+    // Redrawing replaces the slot you just pressed, so hand keyboard focus on.
+    const focused = grid.contains(document.activeElement)
+      ? (document.activeElement as HTMLElement).dataset.option
+      : undefined;
+
     if (days.size === 0) {
-      grid.replaceChildren(el("p", "muted", "No times yet — suggest one below."));
+      grid.replaceChildren(
+        emptyState(
+          "calendar",
+          "No times yet",
+          canVote ? "Suggest one below and everyone gets to vote on it." : "Times show up here once someone suggests one."
+        )
+      );
     } else {
       const now = Date.now();
       grid.replaceChildren(
         ...[...days].map(([day, options]) => {
           const column = el("div", "day");
-          column.append(el("h4", undefined, day));
+          column.append(el("h3", "section-label", day));
           for (const option of options) {
             column.append(slot(option, now, canVote, names));
           }
@@ -282,6 +349,8 @@ async function showBoard(view: HTMLElement, session: Session, raidId: number): P
         })
       );
     }
+
+    if (focused) grid.querySelector<HTMLElement>(`[data-option="${focused}"]`)?.focus();
 
     form.hidden = !canVote;
     const full = board.options.length >= board.maxOptions;
@@ -300,33 +369,56 @@ async function showBoard(view: HTMLElement, session: Session, raidId: number): P
     const mine = isIn(option);
     const past = new Date(option.time).getTime() <= now;
 
-    const button = el("button", "slot");
-    button.classList.toggle("mine", mine);
-    button.classList.toggle("locked", option.selected);
-    button.classList.toggle("past", past && !option.selected);
-    button.disabled = !canVote || past || pending.has(option.id);
-    button.setAttribute("aria-pressed", String(mine));
-    button.style.setProperty("--heat", String(Math.min(voters.length / board.minPlayers, 1)));
-    button.title = voters.length
+    const needed = board.minPlayers - voters.length;
+    const node = el("button", "slot");
+    node.type = "button";
+    node.dataset.option = String(option.id);
+    node.classList.toggle("mine", mine);
+    node.classList.toggle("locked", option.selected);
+    node.classList.toggle("past", past && !option.selected);
+    // aria-disabled while a vote is saving: a disabled button would drop focus.
+    node.disabled = !canVote || past;
+    node.setAttribute("aria-disabled", String(node.disabled || pending.has(option.id)));
+    node.setAttribute("aria-pressed", String(mine));
+    node.style.setProperty("--heat", String(Math.min(voters.length / board.minPlayers, 1)));
+    node.title = voters.length
       ? voters.map((id) => names.get(id)?.name ?? "Unknown").join(", ")
       : "Nobody yet";
 
     const head = el("span", "slot-head");
-    head.append(
-      el("span", "slot-time", timeFormat.format(new Date(option.time))),
-      el("span", "slot-count", option.selected ? "✓ locked in" : `${voters.length}/${board.minPlayers}`)
-    );
+    head.append(el("span", "slot-time", timeFormat.format(new Date(option.time))));
+    if (canVote && !past) {
+      const mark = el("span", "slot-mark");
+      if (mine) mark.append(icon("check"));
+      head.append(mark);
+    }
 
     const faces = el("span", "faces");
-    for (const id of voters.slice(0, 6)) {
+    for (const id of voters.slice(0, MAX_FACES)) {
       const who = names.get(id);
       if (who) faces.append(avatar(who));
     }
-    if (voters.length > 6) faces.append(el("span", "more", `+${voters.length - 6}`));
+    if (voters.length > MAX_FACES) faces.append(el("span", "more", `+${voters.length - MAX_FACES}`));
 
-    button.append(head, faces);
-    button.addEventListener("click", () => toggle(option));
-    return button;
+    const foot = el("span", "slot-foot");
+    foot.append(
+      faces,
+      el(
+        "span",
+        "slot-count",
+        option.selected
+          ? "Locked in"
+          : needed === 1 && canVote && !past
+            ? "1 more needed"
+            : `${voters.length}/${board.minPlayers}`
+      )
+    );
+
+    node.append(head, foot, bar(voters.length / board.minPlayers));
+    node.addEventListener("click", () => {
+      if (!pending.has(option.id)) toggle(option);
+    });
+    return node;
   };
 
   const refresh = async (): Promise<void> => {
@@ -377,9 +469,9 @@ async function showBoard(view: HTMLElement, session: Session, raidId: number): P
 
   // Live updates: poll while this board is on screen. The shell swaps in a new
   // element on tab change and showList() replaces our children, so once the
-  // toolbar is detached this board is gone and the timer stops itself.
+  // hero is detached this board is gone and the timer stops itself.
   const timer = setInterval(() => {
-    if (!toolbar.isConnected) {
+    if (!hero.isConnected) {
       clearInterval(timer);
       return;
     }
@@ -390,24 +482,11 @@ async function showBoard(view: HTMLElement, session: Session, raidId: number): P
 
 /**
  * Admin-only "Close raid" button. Closing cancels the raid for everyone, so it
- * needs a second click within CONFIRM_MS, like Stop on the Servers tab.
+ * needs a second click, like Stop on the Servers tab.
  */
 function closeButton(session: Session, raidId: number, title: string, onClosed: () => void): HTMLButtonElement {
-  const label = "Close raid";
-  const button = el("button", "danger", label);
-  button.title = "Cancel this raid and DM everyone signed up";
-  button.addEventListener("click", () => {
-    if (button.dataset.armed !== "1") {
-      button.dataset.armed = "1";
-      button.textContent = "Confirm?";
-      setTimeout(() => {
-        if (!button.isConnected) return;
-        delete button.dataset.armed;
-        button.textContent = label;
-      }, CONFIRM_MS);
-      return;
-    }
-    button.disabled = true;
+  const node = confirmButton("Close raid", "ghost danger", "close", () => {
+    node.disabled = true;
     closeRaid(session.token, raidId)
       .then(() => {
         toast(`Closed ${title}.`);
@@ -415,13 +494,19 @@ function closeButton(session: Session, raidId: number, title: string, onClosed: 
       })
       .catch((err) => {
         toast(describe(err), "bad");
-        button.disabled = false;
-        delete button.dataset.armed;
-        button.textContent = label;
+        node.disabled = false;
       });
   });
-  return button;
+  node.title = "Cancel this raid and DM everyone signed up";
+  return node;
 }
+
+const STATUS_LABELS: Record<number, string> = {
+  [RaidStatus.Open]: "Open for sign-ups",
+  [RaidStatus.Scheduling]: "Picking a time",
+  [RaidStatus.Scheduled]: "Locked in",
+  [RaidStatus.Cancelled]: "Cancelled",
+};
 
 function describeBoard(board: RaidBoard): string {
   switch (board.status) {
@@ -430,7 +515,7 @@ function describeBoard(board: RaidBoard): string {
     case RaidStatus.Scheduled: {
       const locked = board.options.find((o) => o.selected);
       return locked
-        ? `Locked in for ${fullFormat.format(new Date(locked.time))}. See you there!`
+        ? `${fullFormat.format(new Date(locked.time))}. See you there!`
         : "This raid has been scheduled.";
     }
     case RaidStatus.Cancelled:
@@ -440,20 +525,6 @@ function describeBoard(board: RaidBoard): string {
         ? `Tap every time you can make. The first time ${board.minPlayers} people are in on gets locked in automatically.`
         : `You're not signed up for this raid, so you can watch but not vote. It locks in once ${board.minPlayers} people agree on a time.`;
   }
-}
-
-function avatar(person: RaidAttendee): HTMLElement {
-  const initial = el("span", "avatar", (person.name.trim()[0] ?? "?").toUpperCase());
-  if (!person.avatar) return initial;
-
-  const img = el("img", "avatar");
-  // Through our API: the Activity's CSP blocks Discord's CDN directly.
-  img.src = apiUrl(`/api/activity/images/avatar/${person.id}/${person.avatar}`);
-  img.alt = "";
-  img.loading = "lazy";
-  // Deleted or changed avatars 404; fall back to the initial.
-  img.addEventListener("error", () => img.replaceWith(initial));
-  return img;
 }
 
 /** "YYYY-MM-DDTHH:mm" in local time, the format datetime-local expects. */
@@ -479,7 +550,7 @@ function deepLinkedRaidId(session: Session): number | null {
 export const raids: Feature = {
   id: "raids",
   label: "Raids",
-  icon: "⚔️",
+  icon: "swords",
   mount(view, session) {
     const raidId = deepLinkedRaidId(session);
     if (raidId === null) return showList(view, session);

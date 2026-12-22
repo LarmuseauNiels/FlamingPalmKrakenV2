@@ -10,7 +10,8 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@discord/embedded-app-sdk": "^2.5.0"
+    "@discord/embedded-app-sdk": "^2.5.0",
+    "@fontsource-variable/manrope": "^5.3.2"
   },
   "devDependencies": {
     "typescript": "~5.9.0",

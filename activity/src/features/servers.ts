@@ -1,23 +1,26 @@
 import type { Session } from "../auth";
 import { getServers, powerServer, type GameServer, type GameServerList, type PowerSignal } from "../api";
+import { icon, type IconName } from "../icons";
 import type { Feature } from "../shell";
-import { describe, renderStatus, toast } from "../ui";
+import {
+  bar,
+  button,
+  confirmButton,
+  copyText,
+  describe,
+  el,
+  emptyState,
+  initial,
+  isArmed,
+  pageHead,
+  plural,
+  renderSkeleton,
+  tint,
+  toast,
+} from "../ui";
 
 /** Matches the API's snapshot cache; polling faster would just re-read it. */
 const POLL_MS = 10000;
-/** How long a Stop/Restart button waits for its confirming second click. */
-const CONFIRM_MS = 4000;
-
-function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className?: string,
-  text?: string
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
 
 const STATE_LABELS: Record<string, string> = {
   running: "Online",
@@ -26,6 +29,7 @@ const STATE_LABELS: Record<string, string> = {
   offline: "Offline",
   missing: "Machine offline",
   unknown: "Status unavailable",
+  suspended: "Suspended",
 };
 
 function stateOf(server: GameServer): string {
@@ -47,21 +51,28 @@ function formatUptime(ms: number): string {
 }
 
 async function showServers(view: HTMLElement, session: Session): Promise<void> {
-  renderStatus("Checking the servers…", view);
+  renderSkeleton(view, "cards", "Checking the servers…");
   let data: GameServerList = await getServers(session.token);
   let lastJson = JSON.stringify(data);
 
   /** Servers with a power request in flight, so a poll can't re-enable buttons mid-request. */
   const busy = new Set<string>();
 
-  const toolbar = el("div", "toolbar");
-  toolbar.append(el("h2", undefined, "Servers"));
+  const head = pageHead("Servers", "");
+  const subtitle = head.querySelector("p")!;
   const list = el("div", "server-list");
-  view.replaceChildren(toolbar, list);
+  view.replaceChildren(head, list);
 
   const draw = (): void => {
+    const online = data.servers.filter((s) => stateOf(s) === "running");
+    const players = online.reduce((sum, s) => sum + (s.players?.online ?? 0), 0);
+    subtitle.textContent =
+      `${online.length} of ${data.servers.length} online` +
+      (players > 0 ? ` · ${plural(players, "player")} in game` : "");
+
     if (data.servers.length === 0) {
-      list.replaceChildren(el("p", "status", "No game servers found."));
+      subtitle.textContent = "";
+      list.replaceChildren(emptyState("server", "No game servers", "Servers show up here once they're set up."));
       return;
     }
     // Running servers first, then alphabetical.
@@ -79,48 +90,43 @@ async function showServers(view: HTMLElement, session: Session): Promise<void> {
 
     const article = el("article", `server state-${state}`);
 
+    tint(article, server.name);
     const head = el("div", "server-head");
-    const name = el("h3", undefined, server.name);
-    const badge = el("span", "server-state", state === "suspended" ? "Suspended" : STATE_LABELS[state] ?? state);
-    head.append(name, badge);
+    const emblem = el("span", "emblem", initial(server.name));
+    emblem.setAttribute("aria-hidden", "true");
+    const heading = el("div", "server-name");
+    heading.append(el("h3", undefined, server.name), el("span", "server-state", STATE_LABELS[state] ?? state));
+    head.append(emblem, heading);
+    if (running && server.tracksPlayers) head.append(playerCount(server));
     article.append(head);
 
     if (server.address) {
-      const address = el("button", "server-address", server.address);
+      const address = el("button", "server-address");
       address.type = "button";
       address.title = "Copy address";
-      address.addEventListener("click", () => copy(server.address!));
+      address.append(el("span", undefined, server.address), icon("copy"));
+      address.addEventListener("click", () => void copyText(server.address!));
       article.append(address);
     }
 
     if (running) {
-      const facts = el("div", "server-facts");
-      facts.append(fact("Uptime", formatUptime(server.uptimeMs)));
-      if (server.tracksPlayers) {
-        const p = server.players;
-        facts.append(fact("Players", p ? (p.max > 0 ? `${p.online}/${p.max}` : String(p.online)) : "Unknown"));
-      }
-      facts.append(fact("CPU", `${server.cpuPercent.toFixed(0)}%`));
-      article.append(facts);
-
       if (server.players?.names.length) {
-        article.append(el("p", "server-players", `🟢 ${server.players.names.join(", ")}`));
+        article.append(el("p", "server-players", server.players.names.join(", ")));
       }
-
-      article.append(
-        meter("RAM", server.memoryBytes, server.memoryLimitMb),
-        meter("Disk", server.diskBytes, server.diskLimitMb)
+      const meters = el("div", "meters");
+      meters.append(
+        meter("CPU", `${server.cpuPercent.toFixed(0)}%`),
+        meter("RAM", formatBytes(server.memoryBytes), server.memoryBytes, server.memoryLimitMb),
+        meter("Disk", formatBytes(server.diskBytes), server.diskBytes, server.diskLimitMb)
       );
+      article.append(meters);
     }
 
+    const backup = server.lastBackup
+      ? `Backup ${server.lastBackup.age} (${server.lastBackup.size})`
+      : "No backups found";
     article.append(
-      el(
-        "p",
-        "muted",
-        server.lastBackup
-          ? `Last backup ${server.lastBackup.age} · ${server.lastBackup.size}`
-          : "No backups found"
-      )
+      el("p", "muted server-meta", running ? `Up ${formatUptime(server.uptimeMs)} · ${backup}` : backup)
     );
 
     const actions = powerButtons(server, state);
@@ -128,36 +134,27 @@ async function showServers(view: HTMLElement, session: Session): Promise<void> {
     return article;
   };
 
+  /** Only the actions that make sense right now, so a card never shows dead buttons. */
   const powerButtons = (server: GameServer, state: string): HTMLElement | null => {
-    if (!data.canStart && !data.canManage) return null;
-
     const row = el("div", "server-actions");
-    const add = (signal: PowerSignal, label: string, enabled: boolean, className = "") => {
-      const button = el("button", className, label);
-      button.disabled = !enabled || busy.has(server.id);
-      button.addEventListener("click", () => {
-        // Start is harmless; Restart/Stop kick players, so ask for a second click.
-        if (signal !== "start" && button.dataset.armed !== "1") {
-          button.dataset.armed = "1";
-          button.textContent = "Confirm?";
-          setTimeout(() => {
-            if (!button.isConnected) return;
-            delete button.dataset.armed;
-            button.textContent = label;
-          }, CONFIRM_MS);
-          return;
-        }
-        sendPower(server, signal);
-      });
-      row.append(button);
+    const add = (node: HTMLButtonElement): void => {
+      node.disabled = busy.has(server.id);
+      row.append(node);
     };
+    // Start is harmless; Restart/Stop kick players, so they ask for a second click.
+    const confirmed = (signal: PowerSignal, label: string, className: string, iconName: IconName): void =>
+      add(confirmButton(label, className, iconName, () => sendPower(server, signal)));
 
-    if (data.canStart) add("start", "▶ Start", state === "offline");
-    if (data.canManage) {
-      add("restart", "🔄 Restart", state === "running", "secondary");
-      add("stop", "⏹ Stop", state === "running" || state === "starting", "danger");
+    if (data.canStart && state === "offline") {
+      const start = button("Start", "", "play");
+      start.addEventListener("click", () => sendPower(server, "start"));
+      add(start);
     }
-    return row;
+    if (data.canManage) {
+      if (state === "running") confirmed("restart", "Restart", "secondary", "restart");
+      if (state === "running" || state === "starting") confirmed("stop", "Stop", "secondary danger", "stop");
+    }
+    return row.childElementCount > 0 ? row : null;
   };
 
   const refresh = async (): Promise<void> => {
@@ -186,55 +183,40 @@ async function showServers(view: HTMLElement, session: Session): Promise<void> {
 
   // Same lifecycle as the raid board: stops once this view is replaced.
   const timer = setInterval(() => {
-    if (!toolbar.isConnected) {
+    if (!head.isConnected) {
       clearInterval(timer);
       return;
     }
-    if (document.hidden || busy.size > 0) return;
+    // A redraw would reset a Stop/Restart that's waiting for its second click.
+    if (document.hidden || busy.size > 0 || isArmed(list)) return;
     refresh().catch((err) => console.error("Server refresh failed", err));
   }, POLL_MS);
 }
 
-function fact(label: string, value: string): HTMLElement {
-  const node = el("span", "fact");
-  node.append(el("span", "muted", label), el("strong", undefined, value));
+function playerCount(server: GameServer): HTMLElement {
+  const p = server.players;
+  const node = el("span", "player-count");
+  node.title = p ? "Players online" : "Player count unavailable";
+  node.append(icon("users"), p ? (p.max > 0 ? `${p.online}/${p.max}` : String(p.online)) : "?");
   return node;
 }
 
-function meter(label: string, usedBytes: number, limitMb: number): HTMLElement {
-  const row = el("div", "meter");
-  const text = el(
-    "span",
-    "muted",
-    limitMb > 0 ? `${label} ${formatBytes(usedBytes)} / ${formatBytes(limitMb * 1024 * 1024)}` : `${label} ${formatBytes(usedBytes)}`
-  );
-  row.append(text);
+/** One resource reading; with a limit it also gets a bar. */
+function meter(label: string, value: string, usedBytes = 0, limitMb = 0): HTMLElement {
+  const node = el("div", "meter");
+  node.append(el("span", "meter-label", label), el("strong", undefined, value));
   if (limitMb > 0) {
-    const bar = el("div", "bar");
-    const fill = el("div", "bar-fill");
-    const ratio = Math.min(usedBytes / (limitMb * 1024 * 1024), 1);
-    fill.style.width = `${(ratio * 100).toFixed(1)}%`;
-    fill.classList.toggle("hot", ratio > 0.9);
-    bar.append(fill);
-    row.append(bar);
+    const limit = limitMb * 1024 * 1024;
+    const ratio = usedBytes / limit;
+    node.append(bar(ratio, ratio > 0.9 ? "hot" : ""), el("span", "meter-limit", `of ${formatBytes(limit)}`));
   }
-  return row;
-}
-
-function copy(text: string): void {
-  // The clipboard API can be blocked inside Discord's iframe; say so rather
-  // than silently doing nothing.
-  navigator.clipboard
-    ?.writeText(text)
-    .then(() => toast(`Copied ${text}`))
-    .catch(() => toast(`Couldn't copy — the address is ${text}`, "bad")) ??
-    toast(`The address is ${text}`);
+  return node;
 }
 
 export const servers: Feature = {
   id: "servers",
   label: "Servers",
-  icon: "🖥️",
+  icon: "server",
   mount(view, session) {
     return showServers(view, session);
   },
