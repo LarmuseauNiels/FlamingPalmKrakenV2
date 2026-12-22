@@ -1,13 +1,12 @@
 import {
   ContextMenuCommandBuilder,
   ApplicationCommandType,
-  EmbedBuilder,
   PermissionFlagsBits,
   Interaction,
-  InteractionEditReplyOptions,
 } from "discord.js";
 import { IHandler } from "../../interfaces/IHandler";
 import { createLogger } from "../../utils/logger";
+import { baseEmbed, palmPoints, safeText, whenText } from "../../utils/embedTheme";
 import { voiceHoursByDay } from "../../modules/VoiceActivity";
 
 const log = createLogger("InfoHandler");
@@ -48,42 +47,27 @@ export default class InfoHandler implements IHandler {
 
     if (!interaction.guild) throw new Error("info context menu used outside a server");
     const member = await interaction.guild.members.fetch(interaction.targetId);
-    const embed = new EmbedBuilder()
-      .setTitle(member.user.username)
-      .setAuthor({
-        name: member.user.username,
-        iconURL: member.user.avatarURL() ?? undefined,
-      })
+    const last = dbinfo?.PointHistory[0];
+    const embed = baseEmbed("info", `ID ${member.id}`)
+      .setTitle(safeText(member.user.username, 200))
+      .setDescription(`<@${member.id}>`)
+      .setThumbnail(member.user.displayAvatarURL())
       .addFields(
-        { name: "ID", value: `${member.id}`, inline: false },
-        {
-          name: "Joined",
-          value: member.joinedAt?.toISOString() ?? "Unknown",
-          inline: false,
-        },
-        {
-          name: "Created",
-          value: `${member.user.createdAt.toISOString()}`,
-          inline: false,
-        },
-        {
-          name: "Points",
-          value: `${dbinfo?.Points?.TotalPoints ?? 0} :palm_tree:`,
-          inline: false,
-        },
+        { name: "Joined", value: whenText(member.joinedAt), inline: false },
+        { name: "Account created", value: whenText(member.user.createdAt), inline: false },
+        { name: "Points", value: palmPoints(dbinfo?.Points?.TotalPoints ?? 0), inline: true },
         {
           name: "Last transaction",
-          value: `${dbinfo?.PointHistory[0]?.comment ?? "No history"} ${
-            dbinfo?.PointHistory[0]?.points ?? 0 > 0 ? "+" : ""
-          } ${dbinfo?.PointHistory[0]?.points ?? 0}:palm_tree:`,
-          inline: false,
+          value: last
+            ? `**${last.points > 0 ? "+" : ""}${palmPoints(last.points)}** ${safeText(last.comment, 255) || "No comment"}`
+            : "None yet",
+          inline: true,
         }
       )
       .setImage(chart)
       .setTimestamp();
 
-    interaction.editReply({
-      ephemeral: true,
-    } as InteractionEditReplyOptions);
+    // The embed used to be built but never sent.
+    await interaction.editReply({ embeds: [embed] });
   }
 }

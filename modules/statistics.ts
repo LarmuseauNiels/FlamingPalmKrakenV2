@@ -1,9 +1,10 @@
-import { Collection, EmbedBuilder, Guild, GuildMember, TextChannel } from "discord.js";
+import { Collection, Guild, GuildMember, TextChannel } from "discord.js";
 import { RaidScheduler } from "./RaidScheduler";
 import { FpgClient } from "../components/FpgClient";
 import { createLogger } from "../utils/logger";
 import { scheduleJob } from "../utils/scheduleJob";
 import { DISCORD_IDS } from "../utils/config";
+import { baseEmbed, safeText, userAuthor, whenText } from "../utils/embedTheme";
 import { startStatsRetention } from "./StatsRetention";
 
 const log = createLogger("Statistics");
@@ -180,16 +181,14 @@ async function announceUpcomingEvents(client: FpgClient, guild: Guild): Promise<
   const roles = await guild.roles.fetch();
   const announcements = (await client.channels.fetch(ANNOUNCEMENTS_CHANNEL_ID)) as TextChannel;
   for (const event of dueEvents) {
-    const embed = new EmbedBuilder()
-      .setColor(0x0099ff)
-      .setTitle(`Starting in ${ANNOUNCE_LEAD_MINUTES} min: ${event.name}`)
+    const embed = baseEmbed("info", "FlamingPalm Events")
+      .setTitle(`Starting in ${ANNOUNCE_LEAD_MINUTES} min: ${safeText(event.name, 200)}`)
       .setURL(event.url)
       // Events created by an integration have no creator.
-      .setAuthor(event.creator ? { name: event.creator.username, iconURL: event.creator.avatarURL() ?? undefined } : null)
+      .setAuthor(event.creator ? userAuthor(event.creator) : null)
       .setDescription(event.description || null)
-      .setImage(event.coverImageURL({ size: 512 }))
-      .setTimestamp(event.scheduledStartTimestamp)
-      .setFooter({ text: "Event at " });
+      .addFields({ name: "When", value: whenText(event.scheduledStartAt) })
+      .setImage(event.coverImageURL({ size: 512 }));
 
     const eventText = event.name + (event.description ?? "");
     const alias = EVENT_ROLE_ALIASES.find((a) => eventText.includes(a.text));

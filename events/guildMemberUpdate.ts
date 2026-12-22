@@ -1,6 +1,7 @@
-import { EmbedBuilder, GuildMember, Role } from "discord.js";
+import { GuildMember, Role } from "discord.js";
 import { IEvent } from "../interfaces/IEvent";
 import { createLogger } from "../utils/logger";
+import { baseEmbed, safeText, whenText } from "../utils/embedTheme";
 
 const log = createLogger("GuildMemberUpdate");
 
@@ -42,29 +43,18 @@ async function sendReferralMessage(member: GuildMember, isMember: boolean) {
     return;
   }
 
-  const embed = new EmbedBuilder()
-    .setColor("#FD8612")
-    .setTitle(
-      `${member.user.username} has become a ${isMember ? "Member" : "Regular"}!`
-    )
+  const embed = baseEmbed("success", "FlamingPalm Referrals")
+    .setTitle(`🎉 ${safeText(member.user.username, 200)} is now a ${isMember ? "Member" : "Regular"}`)
+    .setThumbnail(member.user.displayAvatarURL())
     .addFields(
       {
-        name: "Referrer",
+        name: "Referred by",
         // Embed field values must be non-empty strings, or discord.js throws.
-        value: referrer.Members_MembersToRefferals_refferer.DisplayName ?? "Unknown",
+        value: safeText(referrer.Members_MembersToRefferals_refferer.DisplayName, 200) || "Unknown",
         inline: false,
       },
-      {
-        name: "Join date",
-        value: referrer.CreatedTimestamp?.toString() ?? "Unknown",
-        inline: false,
-      }
-    )
-    .setFooter({
-      text: "Niels2398 FPG kraken bot",
-      iconURL:
-        "https://flamingpalm.com/assets/images/logo/FlamingPalmLogoSmall.png",
-    });
+      { name: "Joined", value: whenText(referrer.CreatedTimestamp), inline: false }
+    );
 
   global.client.logChannel
     .send({ embeds: [embed] })

@@ -1,4 +1,3 @@
-import { EmbedBuilder } from "discord.js";
 import { ChannelUpdates } from "../islander/ChannelUpdates";
 import { RaidEmbeds } from "./RaidEmbeds";
 import { RaidScheduler } from "./RaidScheduler";
@@ -34,7 +33,7 @@ export abstract class RaidModule {
       log.error("Failed to auto-enlist raid creator:", err);
     }
 
-    ChannelUpdates.MessageWithRaid("New raid created: " + title).catch((err) =>
+    ChannelUpdates.MessageWithRaid(`New raid created: **${RaidEmbeds.safeTitle(raid)}**`).catch((err) =>
       log.error("Failed to send raid channel update:", err)
     );
     return raid;
@@ -55,7 +54,7 @@ export abstract class RaidModule {
     // The raid can be deleted between the sign-up and this announcement.
     if (raid) {
       await ChannelUpdates.MessageWithRaid(
-        `<@${userId}> has joined the raid: ${raid.Title}`
+        `<@${userId}> has joined the raid: **${RaidEmbeds.safeTitle(raid)}**`
       );
     }
     await RaidScheduler.SchedulingCreationCheck(raidId);
@@ -107,30 +106,6 @@ export abstract class RaidModule {
     if (raid == null) {
       return null;
     }
-    let votes = await RaidScheduler.CollectSchedulingVotes(raid);
-
-    let embed = new EmbedBuilder()
-      .setTitle("Votes for raid: " + raid.Title)
-      .setDescription(
-        raid.RaidSchedulingOption.length > 0
-          ? "The following votes have been cast: "
-          : "No times have been suggested yet."
-      )
-      .setColor("#0099ff");
-
-    votes.forEach((value, key) => {
-      let participants = value.length === 0 ? "No votes" : "";
-      value.forEach((user) => {
-        participants += "<@" + user + ">\n";
-      });
-      embed.addFields({
-        name:
-          RaidEmbeds.getUniCodeEmoji(key.Option ?? "") +
-          (key.Timestamp ? " <t:" + Math.floor(key.Timestamp.getTime() / 1000) + ":F>" : " (no time set)"),
-        value: participants,
-        inline: false,
-      });
-    });
-    return embed;
+    return RaidEmbeds.buildVotesMessage(raid, await RaidScheduler.CollectSchedulingVotes(raid));
   }
 }

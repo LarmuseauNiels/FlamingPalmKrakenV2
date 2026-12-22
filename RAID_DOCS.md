@@ -52,7 +52,7 @@ Check the current vote tally for a raid that is in the Scheduling phase.
 **Options:**
 | Option | Required | Description |
 |--------|----------|-------------|
-| `raid` | Yes | The numeric raid ID (visible in the scheduling DM). |
+| `raid` | Yes | The numeric raid ID (shown at the bottom of the scheduling DM, e.g. "Raid #7"). |
 
 ---
 
@@ -89,7 +89,7 @@ When the number of sign-ups reaches `minplayers`, the raid automatically moves t
    suggestion, and every other participant gets a message to vote on it. Pick all
    the times that work for you in the DM's dropdown — more than one is fine. A raid
    can have up to 25 suggested times.
-4. The DM also has a **"View Participants' Chosen Times"** button so you can see what everyone else has voted for so far.
+4. The DM also has a **"View votes"** button so you can see what everyone else has voted for so far.
 
 ### Scheduling deadline
 

@@ -9,6 +9,7 @@ import {
   TextChannel,
 } from "discord.js";
 import { FpgClient } from "../components/FpgClient";
+import { COLORS, LIMITS, baseEmbed, clip, joinCapped, progressBar, safeText } from "../utils/embedTheme";
 import { createLogger } from "../utils/logger";
 import { ValheimPlayerTracker, watchServerConsole } from "./ValheimPlayerLog";
 
@@ -231,117 +232,91 @@ async function fetchLastBackup(baseUrl: string, apiKey: string, id: string): Pro
 
 // ── Per-server embed & buttons ─────────────────────────────────────────────────
 
+/** Inline code; a backtick inside would end it early. */
+function code(text: string): string {
+  return `\`${text.replace(/`/g, "'")}\``;
+}
+
+/** "RAM ▰▰▱▱ `2.1GB / 8.0GB`", or just the usage when there is no limit. */
+function usageLine(label: string, usedBytes: number, limitMb: number): string {
+  if (limitMb <= 0) return `${label} ${code(formatBytes(usedBytes))}`;
+  const limitBytes = limitMb * 1024 * 1024;
+  return `${label} ${progressBar(usedBytes, limitBytes)} ${code(`${formatBytes(usedBytes)} / ${formatBytes(limitBytes)}`)}`;
+}
+
+function stateColor(res: ServerResources): keyof typeof COLORS {
+  if (res.is_suspended) return "neutral";
+  if (res.current_state === "running") return "success";
+  if (res.current_state === "starting" || res.current_state === "stopping") return "warning";
+  return "danger";
+}
+
 function buildServerEmbed(
   server: PelicanServer,
   res: ServerResources | undefined,
   extra: ServerExtra | undefined
 ): EmbedBuilder {
-  if (!res) {
-    return new EmbedBuilder()
-      .setTitle(`❓ ${server.name}`)
-      .setColor(0x95a5a6)
-      .setDescription("Status unavailable")
-      .setFooter({ text: `${server.identifier} · Last updated` })
-      .setTimestamp();
-  }
-
-  const emoji = stateEmoji(res.current_state, res.is_suspended);
-  const color = res.is_suspended
-    ? 0x95a5a6
-    : res.current_state === "running"
-      ? 0x57f287
-      : res.current_state === "starting" || res.current_state === "stopping"
-        ? 0xfee75c
-        : 0xed4245;
-
-  const embed = new EmbedBuilder()
-    .setTitle(`${emoji} ${server.name}`)
-    .setColor(color)
-    .setFooter({ text: `${server.identifier} · Last updated` })
+  const emoji = res ? stateEmoji(res.current_state, res.is_suspended) : "❓";
+  // Two things read this message back, so keep both shapes: the footer starts
+  // with the identifier (resolveServerMessages finds the message by it after a
+  // restart) and the title is "<emoji> <name>" (the power buttons quote it).
+  const embed = baseEmbed(res ? stateColor(res) : "neutral", `${server.identifier} · Last updated`)
+    .setTitle(clip(`${emoji} ${server.name}`, LIMITS.title))
     .setTimestamp();
 
-  if (res.is_suspended) {
-    embed.setDescription("Suspended");
-    return embed;
-  }
+  if (!res) return embed.setDescription("Status unavailable");
+  if (res.is_suspended) return embed.setDescription("**Suspended**");
+  if (res.current_state === "missing") return embed.setDescription("**Missing** (machine offline)");
 
-  if (res.current_state === "offline") {
-    embed.setDescription("Offline");
-    return embed;
-  }
+  const running = res.current_state === "running";
+  const state = running
+    ? `**Running** for ${code(formatUptime(res.resources.uptime))}`
+    : `**${res.current_state.charAt(0).toUpperCase()}${res.current_state.slice(1)}**`;
+  embed.setDescription(server.allocation ? `${state}\nJoin at ${code(server.allocation.address)}` : state);
+  if (res.current_state === "offline") return embed;
 
-  if (res.current_state === "missing") {
-    embed.setDescription("Missing (machine offline)");
-    return embed;
-  }
-
-  // Node + address
-  const nodeParts = [`\`${server.node}\``];
-  if (server.allocation) nodeParts.push(`\`${server.allocation.address}\``);
-  embed.addFields({ name: "Node", value: nodeParts.join(" · "), inline: true });
-
-  // State / uptime
-  const stateValue = res.current_state === "running"
-    ? `Running · \`${formatUptime(res.resources.uptime)}\``
-    : res.current_state.charAt(0).toUpperCase() + res.current_state.slice(1);
-  embed.addFields({ name: "State", value: stateValue, inline: true });
-
-  // Players (blank keeps the 3-column layout when the server has no gamedig tag)
   if (server.playerQuery) {
     const players = extra?.players;
-    const value = players
-      ? `\`${players.max > 0 ? `${players.online}/${players.max}` : players.online}\``
-      : "Unknown";
-    embed.addFields({ name: "Players", value, inline: true });
-  } else {
-    embed.addFields({ name: "\u200b", value: "\u200b", inline: true });
+    const names = players?.names ?? [];
+    const count = !players
+      ? "Unknown"
+      : players.max > 0
+        ? `${progressBar(players.online, players.max)} **${players.online}/${players.max}**`
+        : `**${players.online}** online`;
+    const who = joinCapped(names.map((name) => safeText(name, 60)), { max: 900, limit: 20, separator: ", " });
+    embed.addFields({ name: "Players", value: who ? `${count}\n${who}` : count, inline: false });
   }
 
-  if (extra?.players?.names.length) {
-    const names = extra.players.names;
-    const shown = names.slice(0, 20).join(", ");
-    const more = names.length > 20 ? ` +${names.length - 20} more` : "";
-    embed.addFields({ name: "Online", value: `${shown}${more}`.slice(0, 1024), inline: false });
-  }
-
-  // CPU · RAM · Disk
-  embed.addFields({
-    name: "Resources",
-    value: [
-      `CPU: \`${res.resources.cpu_absolute.toFixed(1)}%\``,
-      server.limits.memory > 0
-        ? `RAM: \`${formatBytes(res.resources.memory_bytes)} / ${server.limits.memory}MB\``
-        : `RAM: \`${formatBytes(res.resources.memory_bytes)}\``,
-      server.limits.disk > 0
-        ? `Disk: \`${formatBytes(res.resources.disk_bytes)} / ${server.limits.disk}MB\``
-        : `Disk: \`${formatBytes(res.resources.disk_bytes)}\``,
-    ].join("  ·  "),
-    inline: false,
-  });
-
-  // Network
-  embed.addFields({
-    name: "Network",
-    value: `↓ \`${formatBytes(res.resources.network_rx_bytes)}\`  ·  ↑ \`${formatBytes(res.resources.network_tx_bytes)}\``,
-    inline: true,
-  });
-
-  // Last backup
-  if (extra?.lastBackup) {
-    embed.addFields({
-      name: "Last Backup",
-      value: `\`${extra.lastBackup.age}\` · \`${extra.lastBackup.size}\``,
+  embed.addFields(
+    {
+      name: "Resources",
+      value: [
+        `CPU ${code(`${res.resources.cpu_absolute.toFixed(1)}%`)}`,
+        usageLine("RAM", res.resources.memory_bytes, server.limits.memory),
+        usageLine("Disk", res.resources.disk_bytes, server.limits.disk),
+      ].join("\n"),
+      inline: false,
+    },
+    {
+      name: "Network",
+      value: `↓ ${code(formatBytes(res.resources.network_rx_bytes))} · ↑ ${code(formatBytes(res.resources.network_tx_bytes))}`,
       inline: true,
-    });
-  } else {
-    embed.addFields({ name: "Last Backup", value: "None found", inline: true });
-  }
+    },
+    {
+      name: "Last backup",
+      value: extra?.lastBackup ? `${code(extra.lastBackup.age)} · ${code(extra.lastBackup.size)}` : "None found",
+      inline: true,
+    },
+    { name: "Node", value: code(server.node || "Unknown"), inline: true }
+  );
 
-  // Variables
   if (server.variables.length) {
     embed.addFields({
       name: "Variables",
-      value: server.variables.map(v => `${v.name}: \`${v.server_value}\``).join("  ·  "),
+      value: joinCapped(
+        server.variables.map((v) => `${safeText(v.name, 100)}: ${v.server_value ? code(clip(String(v.server_value), 200)) : "—"}`),
+        { separator: " · " }
+      ),
       inline: false,
     });
   }
@@ -370,7 +345,7 @@ function buildServerButtons(
     .setCustomId(`pelican_restart_${server.identifier}`)
     .setLabel("Restart")
     .setEmoji("🔄")
-    .setStyle(ButtonStyle.Primary)
+    .setStyle(ButtonStyle.Secondary)
     .setDisabled(!isRunning);
 
   const stopBtn = new ButtonBuilder()
@@ -608,6 +583,9 @@ module.exports = async function (client: FpgClient) {
   await updateStatus();
   scheduleJob("Pelican status", "0 * * * * *", updateStatus);
 };
+
+/** Exposed for tests. */
+module.exports.buildServerEmbed = buildServerEmbed;
 
 module.exports.getServerStatuses = async function (): Promise<string> {
   const baseUrl = process.env.PELICAN_URL?.replace(/\/$/, "");

@@ -2,12 +2,15 @@ import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
-  EmbedBuilder,
 } from "discord.js";
 import type { GuildMusicPlayer, LoopMode } from "./MusicPlayer";
 import type { Track } from "./MusicSource";
+import { LIMITS, baseEmbed, clip, escapeMarkdown, joinCapped, plural, progressBar, safeText } from "../../utils/embedTheme";
 
-const COLOR = 0x1db954;
+export { escapeMarkdown };
+
+/** Longer links are dropped so a few of them can't fill up an embed. */
+const MAX_LINK_CHARS = 500;
 const QUEUE_PAGE_SIZE = 10;
 
 const LOOP_LABEL: Record<LoopMode, string> = {
@@ -15,10 +18,6 @@ const LOOP_LABEL: Record<LoopMode, string> = {
   track: "Track",
   queue: "Queue",
 };
-
-export function escapeMarkdown(text: string): string {
-  return text.replace(/([*_`~|\\[\]])/g, "\\$1");
-}
 
 /** 3:07, 1:02:45, or "Live". */
 export function formatDuration(seconds: number | null, isLive = false): string {
@@ -33,10 +32,10 @@ export function formatDuration(seconds: number | null, isLive = false): string {
 
 /** "[Title](url)" with the title cut to fit Discord's limits. */
 export function trackLink(track: Track, max = 80): string {
-  const title = track.title.length > max ? `${track.title.slice(0, max - 1)}…` : track.title;
+  const title = escapeMarkdown(clip(track.title.replace(/\s+/g, " ").trim() || "Untitled", max));
   // Parentheses in the URL would end the markdown link early.
   const url = track.url.replace(/\(/g, "%28").replace(/\)/g, "%29");
-  return `[${escapeMarkdown(title)}](${url})`;
+  return url.length > MAX_LINK_CHARS ? title : `[${title}](${url})`;
 }
 
 export function nowPlayingPayload(music: GuildMusicPlayer) {
@@ -46,11 +45,15 @@ export function nowPlayingPayload(music: GuildMusicPlayer) {
   const next = music.queue[0];
   const follow = music.follow;
   const state = music.paused ? "⏸️ Paused" : "🎶 Now playing";
-  const queued = `${music.queue.length} song${music.queue.length === 1 ? "" : "s"} queued for after`;
-  const embed = new EmbedBuilder()
-    .setColor(COLOR)
-    .setAuthor({ name: follow ? `${state} · following ${follow.name}'s Spotify` : state })
-    .setDescription(`**${trackLink(track, 200)}**${track.author ? `\n${escapeMarkdown(track.author)}` : ""}`)
+  const author = safeText(track.author, 200);
+  const queued = `${plural(music.queue.length, "song")} queued for after`;
+  // No position here: the message only changes when someone presses something.
+  const embed = baseEmbed(
+    music.paused ? "neutral" : "music",
+    `Volume ${music.volume}% · Loop: ${LOOP_LABEL[music.loop]} · ${music.queue.length} in queue`
+  )
+    .setAuthor({ name: clip(follow ? `${state} · following ${follow.name}'s Spotify` : state, LIMITS.author) })
+    .setDescription(`### ${trackLink(track, 200)}${author ? `\nby ${author}` : ""}`)
     .addFields(
       { name: "Length", value: formatDuration(track.duration, track.isLive), inline: true },
       follow
@@ -59,14 +62,17 @@ export function nowPlayingPayload(music: GuildMusicPlayer) {
       follow
         ? {
             name: "Up next",
-            value: `Whatever ${escapeMarkdown(follow.name)} plays next${music.queue.length ? ` · ${queued}` : ""}`,
+            value: `Whatever ${safeText(follow.name, 100)} plays next${music.queue.length ? ` · ${queued}` : ""}`,
             inline: false,
           }
-        : { name: "Up next", value: next ? trackLink(next, 60) : "Nothing queued", inline: false }
-    )
-    .setFooter({
-      text: `Volume ${music.volume}% · Loop: ${LOOP_LABEL[music.loop]} · ${music.queue.length} in queue`,
-    });
+        : {
+            name: "Up next",
+            value: next
+              ? `${trackLink(next, 60)} · ${formatDuration(next.duration, next.isLive)}`
+              : "Nothing yet. Add a song with `/play`.",
+            inline: false,
+          }
+    );
   if (track.thumbnail) embed.setThumbnail(track.thumbnail);
 
   return { embeds: [embed], components: [controlsRow(music)] };
@@ -76,15 +82,15 @@ export function nowPlayingPayload(music: GuildMusicPlayer) {
 export function followWaitingPayload(music: GuildMusicPlayer) {
   const follow = music.follow;
   if (!follow) return endedPayload("Nothing is playing.");
-  const embed = new EmbedBuilder()
-    .setColor(COLOR)
-    .setDescription(`🟢 Following <@${follow.userId}>'s Spotify — waiting for their next song.`);
+  const embed = baseEmbed("music").setDescription(
+    `🟢 Following <@${follow.userId}>'s Spotify — waiting for their next song.`
+  );
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(unfollowButton(), stopButton());
   return { embeds: [embed], components: [row] };
 }
 
 export function endedPayload(message: string) {
-  const embed = new EmbedBuilder().setColor(0x95a5a6).setDescription(`⏹️ ${message}`);
+  const embed = baseEmbed("neutral").setDescription(`⏹️ ${message}`);
   return { embeds: [embed], components: [] };
 }
 
@@ -102,7 +108,8 @@ function controlsRow(music: GuildMusicPlayer) {
           .setCustomId("music_skip")
           .setEmoji("⏭️")
           .setLabel("Skip")
-          .setStyle(ButtonStyle.Primary),
+          // While paused, Resume is the button that stands out.
+          .setStyle(music.paused ? ButtonStyle.Secondary : ButtonStyle.Primary),
     stopButton(),
     new ButtonBuilder()
       .setCustomId("music_shuffle")
@@ -149,21 +156,24 @@ export function queueEmbed(music: GuildMusicPlayer, page: number) {
           known.length < music.queue.length ? "+" : ""
         } total`;
 
-  const nowText = music.current
-    ? `${music.paused ? "⏸️" : "🎶"} ${trackLink(music.current, 80)} · ${formatDuration(
-        Math.floor(music.position / 1000)
-      )} / ${formatDuration(music.current.duration, music.current.isLive)}`
-    : "Nothing is playing.";
+  let nowText = "Nothing is playing.";
+  if (music.current) {
+    const { duration, isLive } = music.current;
+    const seconds = Math.floor(music.position / 1000);
+    // A snapshot from when the command ran, like the rest of this reply.
+    const bar = duration && !isLive ? `${progressBar(seconds, duration, 12)} ` : "";
+    nowText =
+      `${music.paused ? "⏸️" : "🎶"} ${trackLink(music.current, 80)}\n` +
+      `${bar}${formatDuration(seconds)} / ${formatDuration(duration, isLive)}`;
+  }
 
-  return new EmbedBuilder()
-    .setColor(COLOR)
-    .setTitle("Music queue")
+  return baseEmbed("music", `${totalText} · Loop: ${LOOP_LABEL[music.loop]} · Page ${current}/${pages}`)
+    .setTitle("🎵 Music queue")
     .setDescription(
       (music.follow
         ? `🟢 Following <@${music.follow.userId}>'s Spotify; the queue plays after \`/music unfollow\`.\n\n`
-        : "") + `**Now playing**\n${nowText}\n\n**Up next**\n${lines.join("\n") || "Nothing queued"}`
-    )
-    .setFooter({
-      text: `${totalText} · Loop: ${LOOP_LABEL[music.loop]} · Page ${current}/${pages}`,
-    });
+        : "") +
+        `**${music.paused ? "Paused" : "Now playing"}**\n${nowText}\n\n` +
+        `**Up next**\n${joinCapped(lines, { max: 3000, separator: "\n" }) || "Nothing yet. Add a song with `/play`."}`
+    );
 }

@@ -1,7 +1,8 @@
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from "discord.js";
+import { Raids } from "@prisma/client";
 import { FpgClient } from "../components/FpgClient";
 import { createLogger } from "../utils/logger";
 import { envInt } from "../utils/config";
+import { RaidEmbeds } from "./RaidEmbeds";
 import { scheduleJob } from "../utils/scheduleJob";
 
 const log = createLogger("RaidReminders");
@@ -42,50 +43,25 @@ async function sendDueReminders(): Promise<void> {
 
     // The query only matches selected options with a future Timestamp.
     const start = raid.RaidSchedulingOption[0].Timestamp!;
-    await remindRaid(raid.ID, raid.Title ?? "Your raid", start, raid.RaidAttendees.map((a) => a.MemberId));
+    await remindRaid(raid, start, raid.RaidAttendees.map((a) => a.MemberId));
   }
 }
 
-async function remindRaid(raidId: number, title: string, start: Date, memberIds: string[]): Promise<void> {
+async function remindRaid(raid: Pick<Raids, "ID" | "Title">, start: Date, memberIds: string[]): Promise<void> {
   const unix = Math.floor(start.getTime() / 1000);
   const voiceId = process.env.RAID_VOICE_CHANNEL_ID;
   const channelId = voiceId || global.client.lfg?.id;
 
-  const embed = new EmbedBuilder()
-    .setTitle(`⏰ ${title} starts soon`)
-    .setDescription(
-      `Your raid starts <t:${unix}:R>, at <t:${unix}:t>.` +
-        (channelId ? `\nMeet up in <#${channelId}>.` : "") +
-        "\n\nCan't make it anymore? Let the group know in LFG."
-    )
-    .addFields({ name: "Players", value: memberIds.map((id) => `<@${id}>`).join("\n") || "—" })
-    .setColor("#0099ff");
-
-  const components: ActionRowBuilder<ButtonBuilder>[] = [];
-  if (channelId) {
-    components.push(
-      new ActionRowBuilder<ButtonBuilder>().addComponents(
-        new ButtonBuilder()
-          .setStyle(ButtonStyle.Link)
-          .setLabel(voiceId ? "Join voice" : "Open LFG")
-          .setURL(`https://discord.com/channels/${process.env.GUILD_ID}/${channelId}`)
-      )
-    );
-  }
-
-  // Plain text up top: it's what the push notification shows, and timestamp
-  // tags don't render there.
-  const minutes = Math.max(1, Math.round((start.getTime() - Date.now()) / 60000));
-  const content = `⏰ **${title}** starts in ${minutes} minute${minutes === 1 ? "" : "s"}!`;
+  const message = RaidEmbeds.buildReminderMessage({ raid, start, memberIds, channelId, isVoice: !!voiceId });
 
   const failed: string[] = [];
   await Promise.all(
     memberIds.map(async (memberId) => {
       try {
         const user = await global.client.users.fetch(memberId);
-        await user.send({ content, embeds: [embed], components });
+        await user.send(message);
       } catch (err) {
-        log.warn(`Couldn't DM raid reminder for raid ${raidId} to ${memberId}:`, err);
+        log.warn(`Couldn't DM raid reminder for raid ${raid.ID} to ${memberId}:`, err);
         failed.push(memberId);
       }
     })
@@ -94,10 +70,10 @@ async function remindRaid(raidId: number, title: string, start: Date, memberIds:
   // Members with DMs closed still deserve the heads-up.
   if (failed.length > 0 && global.client.lfg) {
     await global.client.lfg
-      .send({ content: `${failed.map((id) => `<@${id}>`).join(" ")} — **${title}** starts <t:${unix}:R>!` })
+      .send({ content: `${failed.map((id) => `<@${id}>`).join(" ")} — **${RaidEmbeds.safeTitle(raid)}** starts <t:${unix}:R>!` })
       .catch((err) => log.error("Failed to post raid reminder fallback in LFG:", err));
   }
-  log.info(`Sent raid reminder for ${raidId} (${title}) to ${memberIds.length - failed.length}/${memberIds.length} attendees`);
+  log.info(`Sent raid reminder for ${raid.ID} (${raid.Title}) to ${memberIds.length - failed.length}/${memberIds.length} attendees`);
 }
 
 module.exports = function (client: FpgClient) {

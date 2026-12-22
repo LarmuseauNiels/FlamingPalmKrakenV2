@@ -1,6 +1,7 @@
 /** Kraken AI tools for raids: listing, details, sign-ups and scheduling votes. */
 import { createLogger } from "../../utils/logger";
 import { RaidModule } from "../../modules/RaidModule";
+import { RaidEmbeds } from "../../modules/RaidEmbeds";
 import { RaidScheduler, RaidRuleError } from "../../modules/RaidScheduler";
 import { ChannelUpdates } from "../../islander/ChannelUpdates";
 import { ToolContext } from "./types";
@@ -269,7 +270,7 @@ export async function leaveRaidString(rawArgs: string | object, authorId: string
     await RaidModule.touchRaid(raidId);
 
     // Post a channel update so the raid list reflects the change
-    ChannelUpdates.MessageWithRaid(`<@${authorId}> has left the raid: ${raid.Title}`).catch((err) =>
+    ChannelUpdates.MessageWithRaid(`<@${authorId}> has left the raid: **${RaidEmbeds.safeTitle(raid)}**`).catch((err) =>
       log.error("Failed to send raid channel update after leaving:", err)
     );
 

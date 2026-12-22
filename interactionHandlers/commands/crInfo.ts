@@ -1,18 +1,13 @@
 import {
   AutocompleteInteraction,
   SlashCommandBuilder,
-  EmbedBuilder,
   ChatInputCommandInteraction,
 } from "discord.js";
 import { IHandler } from "../../interfaces/IHandler";
 import { RaidEmbeds } from "../../modules/RaidEmbeds";
 
-const EMBED_FIELD_MAX_CHARS = 1024;
-
-function truncate(text: string, maxChars: number): string {
-  return text.length > maxChars ? text.slice(0, maxChars - 1) + "…" : text;
-}
 import { respondWithOwnCustomRaids } from "../../modules/RaidAutocomplete";
+import { baseEmbed, joinCapped, progressBar, safeText, whenText } from "../../utils/embedTheme";
 
 export default class CrInfoCommand implements IHandler {
   name = "cr-info";
@@ -61,40 +56,26 @@ export default class CrInfoCommand implements IHandler {
       await interaction.reply({ content: `Raid ${raidId} not found.`, ephemeral: true });
       return;
     }
-    // Embed field values are capped at 1024 characters.
-    const attendees = truncate(
-      raid.RaidAttendees.map((attendee) => attendee.Members.DisplayName ?? attendee.MemberId).join(","),
-      EMBED_FIELD_MAX_CHARS
+    const attendees = joinCapped(
+      raid.RaidAttendees.map((attendee) => safeText(attendee.Members.DisplayName, 100) || `<@${attendee.MemberId}>`),
+      { separator: ", " }
     );
-    const scheduleOptions = truncate(
-      raid.RaidSchedulingOption.map((option) => `${option.Option}:${option.Timestamp}`).join(","),
-      EMBED_FIELD_MAX_CHARS
+    const times = joinCapped(
+      raid.RaidSchedulingOption.map(
+        (option) => `${RaidEmbeds.getUniCodeEmoji(option.Option)} ${whenText(option.Timestamp, "No time set")}`
+      ),
+      { separator: "\n" }
     );
+    const signedUp = raid.RaidAttendees.length;
+    const needed = RaidEmbeds.minPlayers(raid);
 
-    const embed = new EmbedBuilder()
-      .setColor("#FD8612")
-      .setTitle(RaidEmbeds.title(raid))
+    const embed = baseEmbed("brand", `FlamingPalm Raids · Raid #${raid.ID}`)
+      .setTitle(RaidEmbeds.safeTitle(raid))
       .addFields(
-        {
-          name: "Minimum Players",
-          value: raid.MinPlayers ? raid.MinPlayers.toString() : "N/A", // Use "N/A" if raid.MinPlayers is undefined, null or empty
-          inline: true,
-        },
-        {
-          name: "Status",
-          value: raid.Status ? raid.Status.toString() : "N/A", // Use "N/A" if raid.Status is undefined, null or empty
-          inline: true,
-        },
-        {
-          name: "Attendees",
-          value: attendees || "N/A", // Use "N/A" if attendees is undefined, null or empty
-          inline: false,
-        },
-        {
-          name: "Scheduling Options",
-          value: scheduleOptions || "N/A", // Use "N/A" if scheduleOptions is undefined, null or empty
-          inline: false,
-        }
+        { name: "Status", value: RaidEmbeds.statusLabel(raid.Status), inline: true },
+        { name: "Sign-ups", value: `${progressBar(signedUp, needed)} **${signedUp}/${needed}**`, inline: true },
+        { name: "Players", value: attendees || "Nobody yet", inline: false },
+        { name: "Suggested times", value: times || "None yet", inline: false }
       );
     await interaction.reply({ embeds: [embed], ephemeral: true });
   }

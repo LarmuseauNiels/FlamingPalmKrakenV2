@@ -1,12 +1,11 @@
 import {
   SlashCommandBuilder,
-  EmbedBuilder,
   ActionRowBuilder,
   ButtonBuilder,
-  ButtonStyle,
   CommandInteraction,
 } from "discord.js";
 import { IHandler } from "../../interfaces/IHandler";
+import { LOGO_URL, baseEmbed, websiteLoginButton } from "../../utils/embedTheme";
 
 export default class WebsiteHandler implements IHandler {
   name = "website";
@@ -17,28 +16,13 @@ export default class WebsiteHandler implements IHandler {
     ) as SlashCommandBuilder;
 
   async execute(interaction: CommandInteraction) {
-    const embed = new EmbedBuilder()
-      .setColor("#FD8612")
-      .setTitle("website link")
-      .setAuthor({
-        name: interaction.user.username,
-        iconURL:
-          "https://cdn.discordapp.com/avatars/" +
-          interaction.user.id +
-          "/" +
-          interaction.user.avatar,
-        url: "https://flamingpalm.com",
-      })
-      .setDescription("Flamingpalm website login");
+    const embed = baseEmbed("brand")
+      .setTitle("FlamingPalm website")
+      .setURL("https://flamingpalm.com")
+      .setThumbnail(LOGO_URL)
+      .setDescription("Log in with your Discord account to redeem your points, see your points history and customise your profile.");
 
-    const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-      new ButtonBuilder()
-        .setURL(
-          `https://discord.com/oauth2/authorize?scope=identify+guilds&response_type=code&approval_prompt=auto&client_id=${process.env.CLIENT_ID}&redirect_uri=${encodeURIComponent(process.env.CALLBACK_URL ?? "")}`
-        )
-        .setLabel("login into website")
-        .setStyle(ButtonStyle.Link)
-    );
+    const row = new ActionRowBuilder<ButtonBuilder>().addComponents(websiteLoginButton("Log in with Discord"));
 
     await interaction.reply({
       embeds: [embed],

@@ -31,7 +31,7 @@ test("a raid with no suggested times gets buttons but no empty vote menu", async
 
   const embed = (dm.embeds![0] as any).toJSON();
   assert.match(embed.description, /No times suggested yet/);
-  assert.equal(embed.footer.text, "Flamingpalm raids");
+  assert.equal(embed.footer.text, "FlamingPalm Raids · Raid #7");
   assert.equal(embed.timestamp, undefined);
   // 2 = button, 3 = string select. Discord rejects a select with no options.
   assert.ok(componentTypes(dm).length > 0);
@@ -46,7 +46,7 @@ test("once a time is suggested the vote menu is back", async () => {
   try {
     const dm = await RaidScheduler.buildSchedulingDM(raid([option as RaidSchedulingOption]), "1");
     assert.ok(componentTypes(dm).includes(3));
-    assert.equal((dm.embeds![0] as any).toJSON().footer.text, "Scheduling closes ");
+    assert.equal((dm.embeds![0] as any).toJSON().footer.text, "FlamingPalm Raids · Raid #7 · Voting closes");
   } finally {
     (global as any).client = original;
   }

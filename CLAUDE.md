@@ -98,6 +98,7 @@ FlamingPalmKrakenV2/
 │   └── data/balance.ts       # Game balance constants (mirrors docs/ISLANDER_BALANCE.md)
 ├── utils/
 │   ├── logger.ts             # Color-coded logger with Bugsnag integration
+│   ├── embedTheme.ts         # Shared embed look: colours by meaning, baseEmbed(), progress bars, safe truncation
 │   ├── scheduleJob.ts        # cron wrapper: no overlapping runs, errors always logged
 │   └── config.ts             # assertRequiredEnv() at boot, envInt() for bounded numeric env vars, DISCORD_IDS
 ├── assets/                   # Images and badge files for profile generation
@@ -393,6 +394,14 @@ instead of becoming an unhandled rejection.
 Put an explicit bound on anything that can grow: timeouts on every outbound call,
 caps on loops over external input (e.g. `MAX_TOOL_CALLS_PER_ROUND`, one in-flight AI
 answer per member), and name the limit as a constant with its unit (`_MS`, `_MINUTES`).
+
+### Embeds
+Start every embed from `baseEmbed(color, footer)` in `utils/embedTheme.ts` and pick the
+colour by meaning (`info` = planning, `success` = it's on, …), never a hex literal. Put
+member-written text through `safeText()` (escapes markdown, caps the length) and lists of
+mentions or lines through `mentions()` / `joinCapped()`, so Discord's limits can't be hit.
+The game server status messages are found again by their footer; keep it starting with the
+server identifier.
 
 ### Interaction Replies
 Always reply to interactions — Discord requires a response within 3 seconds:

@@ -1,10 +1,40 @@
 import {
   SlashCommandBuilder,
-  EmbedBuilder,
   CommandInteraction,
   InteractionEditReplyOptions,
 } from "discord.js";
+import type { Refferals } from "@prisma/client";
 import { IHandler } from "../../interfaces/IHandler";
+import { LIMITS, baseEmbed, joinCapped, plural, safeText, timeTag } from "../../utils/embedTheme";
+
+type Referral = Pick<Refferals, "userid" | "CreatedTimestamp" | "RegularRewarded" | "MemberRewarded"> & {
+  Members_MembersToRefferals_userid: { DisplayName: string | null };
+};
+
+function rewardText(name: string, given: Date | null): string {
+  return given ? `✅ ${name} reward given` : `⏳ ${name} reward pending`;
+}
+
+export function buildReferralsEmbed(referrals: Referral[]) {
+  const embed = baseEmbed("brand", "FlamingPalm Referrals").setTitle(
+    referrals.length > 0 ? `You referred ${plural(referrals.length, "member")}` : "No referrals yet"
+  );
+  if (referrals.length === 0) {
+    return embed.setDescription("When someone joins the server through an invite link you made, they show up here.");
+  }
+  const entries = referrals.map((r) => {
+    const name = safeText(r.Members_MembersToRefferals_userid.DisplayName, 100) || `<@${r.userid}>`;
+    const joined = timeTag(r.CreatedTimestamp, "R");
+    return (
+      `**${name}**${joined ? ` · joined ${joined}` : ""}\n` +
+      `${rewardText("Regular", r.RegularRewarded)} · ${rewardText("Member", r.MemberRewarded)}`
+    );
+  });
+  const help = "Missing a reward? Check with an administrator.";
+  return embed.setDescription(
+    `${joinCapped(entries, { max: LIMITS.description - help.length - 2, separator: "\n\n" })}\n\n${help}`
+  );
+}
 
 export default class ReferralsHandler implements IHandler {
   name = "referrals";
@@ -26,31 +56,7 @@ export default class ReferralsHandler implements IHandler {
       },
     });
 
-    const fields =
-      member?.Refferals_MembersToRefferals_refferer.map((r) => ({
-        name: `${r.Members_MembersToRefferals_userid.DisplayName}`,
-        value: `MemberReward: ${r.RegularRewarded != null}, RegularReward: ${
-          r.RegularRewarded != null
-        }`,
-        inline: false,
-      })) || [];
-
-    const embed = new EmbedBuilder()
-      .setColor("#FD8612")
-      .setTitle(
-        `You have ${
-          member?.Refferals_MembersToRefferals_refferer.length || 0
-        } referrals`
-      )
-      .setDescription(
-        "Ongoing referrals, check with administrator if a reward has not yet been given"
-      )
-      .addFields(fields)
-      .setFooter({
-        text: "Niels2398 FPG kraken bot",
-        iconURL:
-          "https://flamingpalm.com/assets/images/logo/FlamingPalmLogoSmall.png",
-      });
+    const embed = buildReferralsEmbed(member?.Refferals_MembersToRefferals_refferer ?? []);
 
     await interaction.editReply({
       embeds: [embed],

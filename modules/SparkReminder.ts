@@ -1,6 +1,7 @@
-import { EmbedBuilder } from "discord.js";
+import type { EmbedBuilder } from "discord.js";
 import { FpgClient } from "../components/FpgClient";
 import { getAdminIds } from "./ApiFunctions/Helpers";
+import { baseEmbed } from "../utils/embedTheme";
 import { createLogger } from "../utils/logger";
 import { scheduleJob } from "../utils/scheduleJob";
 
@@ -11,15 +12,14 @@ const REMINDER_CRON = "0 0 21 * * 6";
 const REMINDER_TIMEZONE = "Europe/Brussels";
 
 function buildReminderEmbed(): EmbedBuilder {
-  return new EmbedBuilder()
-    .setTitle("Saturday Spark points reminder")
+  return baseEmbed("warning")
+    .setTitle("⚡ Saturday Spark points reminder")
     .setDescription(
       "Don't forget to hand out the Spark points!\n\n" +
         "Use `/give-event` with the hour the Spark started (24h, Brussels time) " +
         "and `daysago: 0`, pick the **Saturday Spark** achievement, then select " +
         "the attendees from voice presence."
     )
-    .setColor("#FD8612")
     .setTimestamp();
 }
 

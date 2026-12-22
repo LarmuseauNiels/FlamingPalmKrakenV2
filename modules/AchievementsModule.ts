@@ -1,12 +1,24 @@
-import { AttachmentBuilder, Collection, EmbedBuilder, GuildMember, User } from "discord.js";
+import { AttachmentBuilder, Collection, GuildMember, User } from "discord.js";
 import Rank from "./profile";
 import { ChannelUpdates } from "../islander/ChannelUpdates";
 import type * as Prisma from "@prisma/client";
+import { baseEmbed, palmPoints, safeText } from "../utils/embedTheme";
 import { DISCORD_IDS } from "../utils/config";
 
 // Name of the weekly Saturday Spark achievement row (see the
 // add_saturday_spark_achievement migration). Admins hand it out with /give-event.
 export const SPARK_ACHIEVEMENT_NAME = "Saturday Spark";
+
+/** The DM for members who turned achievement notifications on. */
+export function buildAchievementEmbed(name: string | null, description: string | null, points: number, xp: number) {
+  const embed = baseEmbed("success", "FlamingPalm Achievements")
+    .setTitle(`🏆 Achievement unlocked: ${safeText(name, 200) || "Achievement"}`)
+    .setURL("https://flamingpalm.com/")
+    .setDescription(safeText(description, 500) || null);
+  if (points > 0) embed.addFields({ name: "Points", value: `+${palmPoints(points)}`, inline: true });
+  if (xp > 0) embed.addFields({ name: "XP", value: `+${xp.toLocaleString("en-US")}`, inline: true });
+  return embed;
+}
 
 /** Joining this voice channel each day earns the daily login achievement. */
 const DAILY_LOGIN_VOICE_CHANNEL_ID = DISCORD_IDS.dailyLoginVoiceChannel;
@@ -30,7 +42,7 @@ export class AchievementsModule {
     const xpIncrease = achievement.XpIncrease ?? 0;
     const points = achievement.points ?? 0;
     // Shown after the name; absent used to print "null"/"undefined".
-    const descriptionSuffix = description ? ` \n${description}` : "";
+    const descriptionSuffix = description ? `\n${description}` : "";
 
     global.client.log(
       "Giving achievement: " +
@@ -61,7 +73,7 @@ export class AchievementsModule {
     //check if achievement gives points
     if (points > 0) {
       ChannelUpdates.MessageWithProfile(
-        `<@${memberID}> received an achievement!: ${achievement.Name}${descriptionSuffix}`,
+        `🏆 <@${memberID}> earned the achievement **${safeText(achievement.Name, 255)}**!${descriptionSuffix}`,
         memberID
       ).catch((err) =>
         global.client.log("Failed to send achievement profile message for " + memberID + ": " + err)
@@ -93,24 +105,7 @@ export class AchievementsModule {
         .then((result) => {
           if (result?.AchievementNotifications ?? false) {
             // send notification to user
-            let embed = new EmbedBuilder()
-              .setColor("#00FF00")
-              .setTitle(`Achievement received: ${achievement.Name}`)
-              .setURL("https://flamingpalm.com/")
-              .addFields(
-                // Field values must be non-empty, or the DM silently failed.
-                { name: "Description", value: achievement.Description || "—" },
-                {
-                  name: "Points",
-                  value: points.toString(),
-                  inline: true,
-                },
-                {
-                  name: "XP",
-                  value: xpIncrease.toString(),
-                  inline: true,
-                }
-              );
+            const embed = buildAchievementEmbed(achievement.Name, achievement.Description, points, xpIncrease);
             global.client.users.cache
               .get(memberID)
               ?.send({ embeds: [embed] })

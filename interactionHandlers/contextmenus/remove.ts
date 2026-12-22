@@ -1,20 +1,14 @@
 import {
   ContextMenuCommandBuilder,
   ApplicationCommandType,
-  EmbedBuilder,
   PermissionFlagsBits,
   Interaction,
 } from "discord.js";
 import { IHandler } from "../../interfaces/IHandler";
+import { LIMITS, baseEmbed, clip, safeText } from "../../utils/embedTheme";
 import { createLogger } from "../../utils/logger";
 
 const log = createLogger("RemoveHandler");
-
-const EMBED_FIELD_MAX_CHARS = 1024;
-
-function truncate(text: string, maxChars: number): string {
-  return text.length > maxChars ? text.slice(0, maxChars - 1) + "…" : text;
-}
 
 export default class RemoveHandler implements IHandler {
   name = "remove";
@@ -34,27 +28,25 @@ export default class RemoveHandler implements IHandler {
     const { user: interactionUser } = interaction;
     // Embed field values must be 1–1024 characters, or discord.js throws and
     // the message was never removed: long messages and image-only posts.
-    const content = message.content ? truncate(message.content, EMBED_FIELD_MAX_CHARS) : "(no text)";
+    const content = message.content ? clip(message.content, LIMITS.fieldValue) : "(no text)";
     const channelName = "name" in channel && channel.name ? channel.name : "unknown channel";
 
-    const removedMessageEmbed = new EmbedBuilder()
-      .setTitle("Message removed")
-      .setDescription(`${author.username}'s message has been removed by ${interactionUser.username}`)
+    const removedMessageEmbed = baseEmbed("danger")
+      .setTitle("🗑️ Message removed")
+      .setDescription(`${safeText(author.username, 100)}'s message was removed by ${safeText(interactionUser.username, 100)}`)
       .addFields(
         { name: "Message", value: content, inline: false },
         { name: "Channel", value: channelName, inline: false }
       )
-      .setColor("#FF0000")
       .setTimestamp();
 
-    const userMessageEmbed = new EmbedBuilder()
-      .setTitle("Your message has been removed")
-      .setDescription(`Your message has been removed by ${interactionUser.username}`)
+    const userMessageEmbed = baseEmbed("danger")
+      .setTitle("🗑️ Your message was removed")
+      .setDescription(`Your message was removed by ${safeText(interactionUser.username, 100)}.`)
       .addFields(
         { name: "Message", value: content, inline: false },
         { name: "Channel", value: channelName, inline: false }
       )
-      .setColor("#FF0000")
       .setTimestamp();
 
     await message.delete();

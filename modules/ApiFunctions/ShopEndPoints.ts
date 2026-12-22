@@ -3,6 +3,7 @@ import { TextChannel } from "discord.js";
 import type { RewardItem } from "@prisma/client";
 import { authenticateToken, jsonify, authUser, AuthUser } from "./Helpers";
 import { createLogger } from "../../utils/logger";
+import { LIMITS, baseEmbed, clip, palmPoints, safeText } from "../../utils/embedTheme";
 import { DISCORD_IDS } from "../../utils/config";
 
 const log = createLogger("ShopEndPoints");
@@ -144,18 +145,15 @@ const PURCHASES_CHANNEL_ID = DISCORD_IDS.purchasesChannel;
 function sendPurchaseToDiscord(item: RewardItem, user: AuthUser, rewardTitle: string, price: number) {
   // Embed field values must be non-empty strings; the order ID used to be a
   // number and the redemption text could be null, both rejected by Discord.
-  const embed = {
-    color: 0x0099ff,
-    title: "New Purchase",
-    description: `${user.username} has purchased ${rewardTitle}`,
-    fields: [
-      { name: "Order ID", value: String(item.RewardItemID), inline: false },
-      { name: "Game", value: rewardTitle || "—", inline: false },
-      { name: "Redemption Text", value: item.RedemptionText || "—" },
-      { name: "Price", value: `${price}` },
-      { name: "Redeemed By", value: `${user.username} (${user.id})` },
-    ],
-  };
+  const embed = baseEmbed("brand", "FlamingPalm Store")
+    .setTitle("🛍️ New purchase")
+    .setDescription(`**${safeText(user.username, 100)}** bought **${safeText(rewardTitle, 300) || "—"}**`)
+    .addFields(
+      { name: "Price", value: palmPoints(price), inline: true },
+      { name: "Order ID", value: String(item.RewardItemID), inline: true },
+      { name: "Member", value: `<@${user.id}> (${user.id})`, inline: false },
+      { name: "Redemption text", value: clip(item.RedemptionText || "—", LIMITS.fieldValue), inline: false }
+    );
   const channel = global.client.channels.cache.get(PURCHASES_CHANNEL_ID) as TextChannel | undefined;
   if (!channel) {
     log.error(`Purchases channel ${PURCHASES_CHANNEL_ID} is not cached; purchase ${item.RewardItemID} not announced`);

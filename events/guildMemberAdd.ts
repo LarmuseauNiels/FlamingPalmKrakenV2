@@ -1,7 +1,8 @@
-import { EmbedBuilder, Invite, GuildMember, Role } from "discord.js";
+import { Invite, GuildMember, Role } from "discord.js";
 import { IEvent } from "../interfaces/IEvent";
 import { createLogger } from "../utils/logger";
 import { DISCORD_IDS } from "../utils/config";
+import { baseEmbed, safeText, whenText } from "../utils/embedTheme";
 
 const log = createLogger("GuildMemberAdd");
 
@@ -44,35 +45,16 @@ export default class guildMemberAdd implements IEvent {
         usedInvite = cachedInvites.get(removed[0].code);
       global.client.invites.set(GuildMember.guild.id, newInvites);
 
-      const embed = new EmbedBuilder()
-        .setColor("#FD8612")
-        .setTitle(`${GuildMember.user.username} joined`)
-        .setAuthor({
-          name: `${GuildMember.user.username}`,
-          iconURL:
-            "https://cdn.discordapp.com/avatars/" +
-            GuildMember.user.id +
-            "/" +
-            GuildMember.user.avatar,
-        })
+      const inviteText = usedInvite
+        ? `\`${usedInvite.code}\`${usedInvite.inviter ? ` by <@${usedInvite.inviter.id}> (${safeText(usedInvite.inviter.username, 100)})` : ""}`
+        : "Unknown";
+      const embed = baseEmbed("success", `ID ${GuildMember.id}`)
+        .setTitle(`👋 ${safeText(GuildMember.user.username, 200)} joined`)
+        .setThumbnail(GuildMember.user.displayAvatarURL())
+        .setDescription(`<@${GuildMember.id}>`)
         .addFields(
-          { name: "ID ", value: `${GuildMember.id}`, inline: false },
-          {
-            name: "name & discriminator",
-            value: `${GuildMember.user.username}#${GuildMember.user.discriminator}`,
-            inline: false,
-          },
-          {
-            name: "account created",
-            value: `${GuildMember.user.createdAt}`,
-            inline: false,
-          },
-          { name: "link code", value: `${usedInvite?.code}`, inline: false },
-          {
-            name: "inviter",
-            value: `${usedInvite?.inviter?.username}`,
-            inline: false,
-          }
+          { name: "Account created", value: whenText(GuildMember.user.createdAt), inline: false },
+          { name: "Invite", value: inviteText, inline: false }
         )
         .setTimestamp();
       try {

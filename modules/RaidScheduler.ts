@@ -1,7 +1,4 @@
 import {
-  ActionRowBuilder,
-  ButtonBuilder,
-  EmbedBuilder,
   GuildScheduledEventEntityType,
   GuildScheduledEventPrivacyLevel,
   MessageCreateOptions,
@@ -22,13 +19,6 @@ const log = createLogger("RaidScheduler");
  * every option of a raid — so that's the cap on suggestions per raid.
  */
 export const MAX_SCHEDULING_OPTIONS = 25;
-
-/** Raids.MinPlayers is nullable; this is the column's database default. */
-export const DEFAULT_MIN_PLAYERS = 4;
-
-function minPlayersOf(raid: Pick<Raids, "MinPlayers">): number {
-  return raid.MinPlayers ?? DEFAULT_MIN_PLAYERS;
-}
 
 /** Open/Scheduling raids with no activity for this many days are expired. */
 export const RAID_EXPIRY_DAYS = envInt("RAID_EXPIRY_DAYS", 21, 1, 365);
@@ -82,11 +72,11 @@ export abstract class RaidScheduler {
       "Raid found with " +
         raid.RaidAttendees.length +
         " attendees out of " +
-        minPlayersOf(raid) +
+        RaidEmbeds.minPlayers(raid) +
         " required"
     );
     // A null MinPlayers used to compare as 0, starting scheduling at one sign-up.
-    if (raid.RaidAttendees.length >= minPlayersOf(raid)) {
+    if (raid.RaidAttendees.length >= RaidEmbeds.minPlayers(raid)) {
       log.info("Raid is starting scheduling");
 
       // No default slots: members suggest their own times (DM button, raid
@@ -210,7 +200,7 @@ export abstract class RaidScheduler {
       const unix = Math.floor(timestamp.getTime() / 1000);
       global.client.lfg
         .send({
-          content: `<@${memberId}> suggested a new time for **${raid.Title}**: <t:${unix}:F>! Check your DMs or the raid board to update your vote.`,
+          content: `<@${memberId}> suggested a new time for **${RaidEmbeds.safeTitle(raid)}**: <t:${unix}:F> (<t:${unix}:R>)! Check your DMs or the raid board to update your vote.`,
         })
         .catch((e) => log.error("Failed to send custom time suggestion to lfg:", e));
     }
@@ -258,30 +248,8 @@ export abstract class RaidScheduler {
 
     await this.SendSchedulingDMs(raidId);
 
-    let participants = "";
-    raid.RaidAttendees.forEach((attendee) => {
-      participants += "<@" + attendee.MemberId + ">\n";
-    });
-
-    let updateEmbed = new EmbedBuilder()
-      .setTitle("Raid has entered scheduling: " + raid.Title)
-      .setDescription(
-        "Participants: \n" +
-          participants +
-          "\nSuggest the times you can play from your DM or the raid board; the raid is booked as soon as enough people can make one."
-      )
-      .setFooter({
-        text: "Flamingpalm raids",
-        iconURL:
-          "https://flamingpalm.com/assets/images/logo/FlamingPalmLogoSmall.png",
-      })
-      .setColor("#0099ff");
-    const board = RaidEmbeds.buildRaidBoardButton(raid.ID);
     global.client.lfg
-      .send({
-        embeds: [updateEmbed],
-        components: board ? [new ActionRowBuilder<ButtonBuilder>().addComponents(board)] : [],
-      })
+      .send(RaidEmbeds.buildSchedulingStarted(raid))
       .catch((err) => log.error("Failed to send scheduling update to lfg:", err));
   }
 
@@ -337,7 +305,7 @@ export abstract class RaidScheduler {
                       ">"
                   );
                   global.client.lfg.send({
-                    content: `<@${user.id}>, I couldn't DM you the scheduling options for **${raid.Title}**! Please check your privacy settings and use \`/raid-resend raid:${raid.ID}\` to try again.`
+                    content: `<@${user.id}>, I couldn't DM you the scheduling options for **${RaidEmbeds.safeTitle(raid)}**! Please allow DMs from this server in your privacy settings, then ask an admin to run \`/raid-resend raid:${raid.ID}\` for you.`
                   }).catch(e => log.error("Failed to send DM failure notification to lfg:", e));
                   log.error("Error sending scheduling message:", err);
                 });
@@ -439,7 +407,7 @@ export abstract class RaidScheduler {
       // Only schedule a slot that is still in the future — a slot whose time has
       // already passed can't be played even if it reached enough votes. (Slots
       // can outlive their time now that raids stay open until every slot passes.)
-      if (value.length >= minPlayersOf(raid) && key.Timestamp !== null && key.Timestamp.getTime() > now) {
+      if (value.length >= RaidEmbeds.minPlayers(raid) && key.Timestamp !== null && key.Timestamp.getTime() > now) {
         consensusVotes.set(key, value);
       }
     });
@@ -566,24 +534,7 @@ export abstract class RaidScheduler {
       );
     }
 
-    let embed = new EmbedBuilder()
-      .setTitle("Raid: " + raid.Title)
-      .setDescription("Raid has been scheduled!")
-      .setColor("#0099ff");
-    let participants = "";
-    raid.RaidAttendees.forEach((attendee) => {
-      participants += "<@" + attendee.MemberId + ">\n";
-    });
-    embed.addFields({
-      name: "Participants",
-      value: participants,
-      inline: false,
-    });
-    embed.addFields({
-      name: "Time",
-      value: "<t:" + Math.floor(startTime.getTime() / 1000) + ":F>",
-      inline: false,
-    });
+    const embed = RaidEmbeds.buildScheduledMessage(raid, startTime);
 
     raid.RaidAttendees.forEach((attendee) => {
       global.client.users
@@ -709,7 +660,7 @@ export abstract class RaidScheduler {
       const phase = raid.Status === 1 ? "sign-ups" : "time picking";
       this.notifyClosed(
         raid,
-        "Raid expired: " + raid.Title,
+        "Raid expired",
         `Nothing happened on this raid (${phase}) for ${RAID_EXPIRY_DAYS} days, so it has been closed. ` +
           "To try again, create a new raid with `/create-raid`."
       );
@@ -750,11 +701,11 @@ export abstract class RaidScheduler {
     global.client.log(`Raid ${raid.ID} closed by <@${adminId}>: ${raid.Title}`);
     this.notifyClosed(
       raid,
-      "Raid closed: " + raid.Title,
+      "Raid closed",
       "An admin has closed this raid. To try again, create a new raid with `/create-raid`."
     );
     if (raid.Status === 1) {
-      ChannelUpdates.MessageWithRaid(`Raid closed: ${raid.Title}`).catch((err) =>
+      ChannelUpdates.MessageWithRaid(`Raid closed: **${RaidEmbeds.safeTitle(raid)}**`).catch((err) =>
         log.error("Failed to send raid channel update after closing:", err)
       );
     }
@@ -763,10 +714,10 @@ export abstract class RaidScheduler {
   /** DMs every attendee of a raid that was expired or closed. Fire-and-forget. */
   private static notifyClosed(
     raid: Raids & { RaidAttendees: RaidAttendees[] },
-    title: string,
+    heading: string,
     description: string
   ) {
-    const embed = new EmbedBuilder().setTitle(title).setDescription(description).setColor("#0099ff");
+    const embed = RaidEmbeds.buildClosedMessage(heading, raid, description);
     for (const attendee of raid.RaidAttendees) {
       global.client.users
         .fetch(attendee.MemberId)
@@ -783,12 +734,11 @@ export abstract class RaidScheduler {
       RaidSchedulingOption: RaidSchedulingOption[];
     }
   ) {
-    let embed = new EmbedBuilder()
-      .setTitle("Scheduling for raid: " + raid.Title)
-      .setDescription(
-        "Unable to find a suitable timeslot for the raid; it will be canceled. To attempt scheduling again, join or create a new raid."
-      )
-      .setColor("#0099ff");
+    const embed = RaidEmbeds.buildClosedMessage(
+      "No time found",
+      raid,
+      "None of the suggested times suited enough players, so this raid is cancelled. To try again, join or create a new raid."
+    );
     raid.RaidAttendees.forEach((attendee) => {
       global.client.users
         .fetch(attendee.MemberId)

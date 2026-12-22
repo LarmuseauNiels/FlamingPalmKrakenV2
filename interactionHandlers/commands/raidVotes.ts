@@ -21,6 +21,10 @@ export default class RaidVotesCommand implements IHandler {
     await interaction.deferReply({ ephemeral: true });
     const results = await RaidModule.showVotes(raidID);
 
+    if (!results) {
+      await interaction.editReply({ content: `Raid ${raidID} not found.` });
+      return;
+    }
     await interaction.editReply({
       embeds: [results],
       ephemeral: true,
