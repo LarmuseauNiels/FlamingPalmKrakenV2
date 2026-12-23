@@ -114,14 +114,16 @@ export function raidEndPoints(app: Express) {
     try {
       const raidId = parseInt(req.params.id, 10);
 
+      // Attendees first, the lock order of voting and RaidModule.leaveRaid():
+      // the opposite order could deadlock with them.
       await global.client.prisma.$transaction([
+        global.client.prisma.raidAttendees.deleteMany({ where: { RaidId: raidId } }),
         global.client.prisma.raidAvailability.deleteMany({
           where: {
             RaidSchedulingOption: { RaidId: raidId },
           },
         }),
         global.client.prisma.raidSchedulingOption.deleteMany({ where: { RaidId: raidId } }),
-        global.client.prisma.raidAttendees.deleteMany({ where: { RaidId: raidId } }),
         global.client.prisma.raidInvites.deleteMany({ where: { RaidId: raidId } }),
         global.client.prisma.raids.delete({ where: { ID: raidId } }),
       ]);

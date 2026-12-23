@@ -7,6 +7,47 @@ import { offerTimezoneOnce } from "../../modules/TimezonePrompt";
 
 const log = createLogger("RaidVoteHandler");
 
+type VoteResult = "saved" | "notAttending" | "staleOptions";
+
+const VOTE_REPLIES: Record<VoteResult, string> = {
+  saved: "Your availability has been updated! The bot will notify everyone once a consensus is reached.",
+  // An old DM still has its menu after someone leaves the raid.
+  notAttending: "You're not signed up for this raid anymore.",
+  staleOptions: "Those times aren't up for voting anymore. Your earlier votes were kept.",
+};
+
+/** Replaces the member's votes for this raid with the selected options (none selected clears them). */
+async function saveVote(raidId: number, memberId: string, selectedOptionIds: number[]): Promise<VoteResult> {
+  const raidOptions = await global.client.prisma.raidSchedulingOption.findMany({
+    where: { RaidId: raidId },
+    select: { ID: true },
+  });
+  const optionIds = raidOptions.map((o) => o.ID);
+  const validOptionIds = optionIds.filter((id) => selectedOptionIds.includes(id));
+
+  return global.client.prisma.$transaction(async (tx) => {
+    // Locking the sign-up row makes overlapping submissions by one member take
+    // turns, so the result is one whole selection and never a mix of two. It
+    // also stops the member leaving the raid halfway through.
+    const attending = await tx.$queryRaw<unknown[]>`
+      SELECT MemberId FROM RaidAttendees WHERE RaidId = ${raidId} AND MemberId = ${memberId} FOR UPDATE`;
+    if (attending.length === 0) return "notAttending";
+    if (selectedOptionIds.length > 0 && validOptionIds.length === 0) return "staleOptions";
+
+    await tx.raidAvailability.deleteMany({
+      where: { MemberId: memberId, SchedulingOptionId: { in: optionIds } },
+    });
+    if (validOptionIds.length > 0) {
+      await tx.raidAvailability.createMany({
+        data: validOptionIds.map((optionId) => ({ MemberId: memberId, SchedulingOptionId: optionId })),
+        // The raid board can add the same vote without taking the lock above.
+        skipDuplicates: true,
+      });
+    }
+    return "saved";
+  });
+}
+
 export default class RaidVoteHandler implements IHandler {
   name = "raidVote";
 
@@ -21,65 +62,29 @@ export default class RaidVoteHandler implements IHandler {
       return;
     }
 
-    const selectedOptionIds = interaction.values.map((v) => parseInt(v));
+    // Acknowledge first: the database work can outlast Discord's 3 seconds.
+    await interaction.deferReply({ ephemeral: true });
 
+    let result: VoteResult;
     try {
-      // An old DM still has its menu after someone leaves the raid.
-      const attending = await global.client.prisma.raidAttendees.count({
-        where: { RaidId: raidId, MemberId: interaction.user.id },
-      });
-      if (attending === 0) {
-        await interaction.reply({ content: "You're not signed up for this raid anymore.", ephemeral: true });
-        return;
-      }
-
-      // 1. Get all options for this raid to clear only this raid's availability for the user
-      const raidOptions = await global.client.prisma.raidSchedulingOption.findMany({
-        where: { RaidId: raidId },
-        select: { ID: true },
-      });
-      const optionIds = raidOptions.map((o) => o.ID);
-
-      await global.client.prisma.raidAvailability.deleteMany({
-        where: {
-          MemberId: interaction.user.id,
-          SchedulingOptionId: { in: optionIds },
-        },
-      });
-
-      // 2. Add new availability
-      if (selectedOptionIds.length > 0) {
-        await global.client.prisma.raidAvailability.createMany({
-          data: selectedOptionIds.map((optionId) => ({
-            MemberId: interaction.user.id,
-            SchedulingOptionId: optionId,
-          })),
-        });
-      }
-      await RaidModule.touchRaid(raidId);
-
-      await interaction.reply({
-        content:
-          "Your availability has been updated! The bot will notify everyone once a consensus is reached.",
-        ephemeral: true,
-      });
-
-      // 3. Trigger a re-check of consensus
-      await RaidScheduler.recheckRaid(raidId);
-      await offerTimezoneOnce(interaction);
+      result = await saveVote(raidId, interaction.user.id, interaction.values.map(Number));
     } catch (error) {
       log.error("Error handling raid vote:", error);
-      if (interaction.replied || interaction.deferred) {
-        await interaction.followUp({
-          content: "An error occurred while saving your vote.",
-          ephemeral: true,
-        });
-      } else {
-        await interaction.reply({
-          content: "An error occurred while saving your vote.",
-          ephemeral: true,
-        });
-      }
+      await interaction.editReply({ content: "An error occurred while saving your vote." });
+      return;
     }
+    // Before replying, so a failed reply can't lose it. touchRaid never throws.
+    if (result === "saved") await RaidModule.touchRaid(raidId);
+    await interaction.editReply({ content: VOTE_REPLIES[result] });
+    if (result !== "saved") return;
+
+    // The vote is saved and confirmed, so a failure here is ours to log, not
+    // the member's to retry. RaidScheduler.checkSchedules also re-checks later.
+    try {
+      await RaidScheduler.recheckRaid(raidId);
+    } catch (error) {
+      log.error(`Failed to re-check raid ${raidId} after a vote:`, error);
+    }
+    await offerTimezoneOnce(interaction);
   }
 }

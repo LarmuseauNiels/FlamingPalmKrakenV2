@@ -25,6 +25,14 @@ const DAILY_LOGIN_VOICE_CHANNEL_ID = DISCORD_IDS.dailyLoginVoiceChannel;
 /** Recorded as the granter of automatic daily login achievements. */
 const DAILY_LOGIN_GRANTED_BY_ID = DISCORD_IDS.achievementGranter;
 
+/** Length of the VARCHAR(255) columns Points.lastComment and Achievement_History.Description. */
+const MAX_COMMENT_CHARS = 255;
+
+/** Cuts text to fit its column, by code point so an emoji is never split in half. */
+function clipToColumn(text: string): string {
+  return [...text].slice(0, MAX_COMMENT_CHARS).join("");
+}
+
 export class AchievementsModule {
   async GiveAchievement(
     memberID: string,
@@ -50,27 +58,41 @@ export class AchievementsModule {
         " to " +
         global.client.idToName(memberID)
     );
-    await global.client.prisma.achievement_History.create({
-      data: {
-        UserID: memberID,
-        AchievementID: achievementID,
-        GrantedBy: grantedBy,
-        Description: description,
-      },
-    });
-
-    if (xpIncrease > 0) {
-      // get member
-      await global.client.prisma.members.update({
-        where: {
-          ID: memberID,
-        },
+    // All or nothing: a failure must not leave the history row without its XP
+    // or points, or a retry would grant the achievement twice.
+    await global.client.prisma.$transaction(async (tx) => {
+      // Awards to one member take turns. Without this, two at once deadlock: the
+      // history insert share-locks the member's row through its foreign key,
+      // and then each waits for the other to update XP.
+      await tx.$queryRaw`SELECT ID FROM Members WHERE ID = ${memberID} FOR UPDATE`;
+      await tx.achievement_History.create({
         data: {
-          XP: { increment: xpIncrease },
+          UserID: memberID,
+          AchievementID: achievementID,
+          GrantedBy: grantedBy,
+          Description: description ? clipToColumn(description) : description,
         },
       });
-    }
-    //check if achievement gives points
+
+      if (xpIncrease > 0) {
+        await tx.members.update({
+          where: { ID: memberID },
+          data: { XP: { increment: xpIncrease } },
+        });
+      }
+
+      if (points > 0) {
+        const lastComment = clipToColumn(achievement.Name + (description != null ? " " + description : ""));
+        // Members have no Points row until they first earn something.
+        await tx.points.upsert({
+          where: { userid: memberID },
+          update: { TotalPoints: { increment: points }, lastComment },
+          create: { userid: memberID, TotalPoints: points, lastComment },
+        });
+      }
+    });
+
+    // Announcements are best-effort, and only for what was really saved.
     if (points > 0) {
       ChannelUpdates.MessageWithProfile(
         `🏆 <@${memberID}> earned the achievement **${safeText(achievement.Name, 255)}**!${descriptionSuffix}`,
@@ -78,17 +100,6 @@ export class AchievementsModule {
       ).catch((err) =>
         global.client.log("Failed to send achievement profile message for " + memberID + ": " + err)
       );
-
-      await global.client.prisma.points.update({
-        where: {
-          userid: memberID,
-        },
-        data: {
-          TotalPoints: { increment: points },
-          lastComment:
-            achievement.Name + (description != null ? " " + description : ""),
-        },
-      });
     }
 
     try {
@@ -231,64 +242,48 @@ FROM (
     return await rank.build();
   }
 
-  async checkAchievements(members: Collection<string, GuildMember>) {
-    return global.client.prisma.achievements
-      .findMany()
-      .then((achievements) => {
-        let DailyLoginAchievement = achievements.find(
-          (achievement) =>
-            achievement.Type == "VoiceLogin" && achievement.Minimum == 1
-        );
-        let startOfToday = new Date();
-        startOfToday.setHours(0, 0, 0, 0);
-        // Array.find returns undefined, not null, when there is no such achievement.
-        if (DailyLoginAchievement) {
-          const dailyLogin = DailyLoginAchievement;
-          members
-            .filter(
-              (m) =>
-                m.voice.channel != null &&
-                m.voice.channelId === DAILY_LOGIN_VOICE_CHANNEL_ID
-            )
-            .forEach((member) => {
-              global.client.prisma.achievement_History
-                .findFirst({
-                  where: {
-                    UserID: member.id,
-                    AchievementID: dailyLogin.ID,
-                    TimeStamp: {
-                      gte: startOfToday,
-                    },
-                  },
-                })
-                .then((achievement) => {
-                  if (achievement == null) {
-                    this.GiveAchievement(
-                      member.id,
-                      dailyLogin.ID,
-                      DAILY_LOGIN_GRANTED_BY_ID,
-                      new Date().toDateString()
-                    ).catch((err) =>
-                      global.client.log(
-                        "Failed to give daily login achievement to " + member.id + ": " + err
-                      )
-                    );
-                  }
-                })
-                .catch((err) =>
-                  global.client.log(
-                    "Failed to check daily login achievement for " +
-                      member.id +
-                      ": " +
-                      err
-                  )
-                );
-            });
-        }
-      })
-      .catch((err) =>
-        global.client.log("Failed to fetch achievements for check: " + err)
+  /**
+   * Gives today's daily login achievement to everyone in the login voice
+   * channel who doesn't have it yet. Resolves once every member is handled, so
+   * scheduleJob's overlap guard covers the whole check. Never throws.
+   */
+  async checkAchievements(members: Collection<string, GuildMember>): Promise<void> {
+    try {
+      const achievements = await global.client.prisma.achievements.findMany();
+      const dailyLogin = achievements.find(
+        (achievement) => achievement.Type == "VoiceLogin" && achievement.Minimum == 1
       );
+      if (!dailyLogin) return;
+
+      const startOfToday = new Date();
+      startOfToday.setHours(0, 0, 0, 0);
+      const present = members.filter(
+        (m) => m.voice.channel != null && m.voice.channelId === DAILY_LOGIN_VOICE_CHANNEL_ID
+      );
+      // Sequential, to keep the database load flat.
+      for (const member of present.values()) {
+        try {
+          const alreadyGiven = await global.client.prisma.achievement_History.findFirst({
+            where: {
+              UserID: member.id,
+              AchievementID: dailyLogin.ID,
+              TimeStamp: { gte: startOfToday },
+            },
+          });
+          if (alreadyGiven) continue;
+          await this.GiveAchievement(
+            member.id,
+            dailyLogin.ID,
+            DAILY_LOGIN_GRANTED_BY_ID,
+            new Date().toDateString()
+          );
+        } catch (err) {
+          global.client.log("Failed to give daily login achievement to " + member.id + ": " + err);
+        }
+      }
+    } catch (err) {
+      global.client.log("Failed to check achievements: " + err);
+    }
   }
 
   getBadgeUnlocks(achievements: any[]) {

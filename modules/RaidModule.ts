@@ -111,11 +111,13 @@ export abstract class RaidModule {
    * Returns false when they weren't signed up.
    */
   static async leaveRaid(raidId: number, memberId: string): Promise<boolean> {
-    const [, removed] = await global.client.prisma.$transaction([
+    // Sign-up row first, the same order as saveVote() in selects/raidVote.ts:
+    // locking in opposite orders could deadlock a vote and a leave.
+    const [removed] = await global.client.prisma.$transaction([
+      global.client.prisma.raidAttendees.deleteMany({ where: { RaidId: raidId, MemberId: memberId } }),
       global.client.prisma.raidAvailability.deleteMany({
         where: { MemberId: memberId, RaidSchedulingOption: { RaidId: raidId } },
       }),
-      global.client.prisma.raidAttendees.deleteMany({ where: { RaidId: raidId, MemberId: memberId } }),
     ]);
     if (removed.count > 0) await RaidModule.touchRaid(raidId);
     return removed.count > 0;
