@@ -2,8 +2,30 @@ import { ChannelUpdates } from "../islander/ChannelUpdates";
 import { RaidEmbeds } from "./RaidEmbeds";
 import { RaidScheduler } from "./RaidScheduler";
 import { createLogger } from "../utils/logger";
+import type { Raids } from "@prisma/client";
 
 const log = createLogger("RaidModule");
+
+/** RaidInvites.Status */
+export const InviteStatus = { Pending: 1, Joined: 2, Declined: 3 } as const;
+
+export type JoinOutcome =
+  /** Signed up. Check `raid.Status` for whether the raid is already picking a time. */
+  | "joined"
+  | "already"
+  /** Picking a time: only invited members can still join. */
+  | "inviteOnly"
+  /** Booked, over or not started yet (custom raids). */
+  | "closed"
+  | "notFound";
+
+/** Who can join: anyone while a raid is open, invited members while it picks a time. */
+export function joinOutcome(status: number | null, attending: boolean, invited: boolean): Exclude<JoinOutcome, "notFound"> {
+  if (attending) return "already";
+  if (status === 1) return "joined";
+  if (status === 2) return invited ? "joined" : "inviteOnly";
+  return "closed";
+}
 
 /**
  * RaidModule handles raid attendance and builds the public-facing raid list UI.
@@ -37,6 +59,66 @@ export abstract class RaidModule {
       log.error("Failed to send raid channel update:", err)
     );
     return raid;
+  }
+
+  /**
+   * The one way for a member to sign themselves up: checks the rules, adds
+   * them and answers their invite. `raid` is the raid as it was before joining.
+   */
+  static async joinRaid(raidId: number, memberId: string): Promise<{ outcome: JoinOutcome; raid: Raids | null }> {
+    const raid = await global.client.prisma.raids.findUnique({
+      where: { ID: raidId },
+      include: {
+        RaidAttendees: { where: { MemberId: memberId } },
+        RaidInvites: { where: { MemberId: memberId } },
+      },
+    });
+    if (!raid) return { outcome: "notFound", raid: null };
+
+    const invited = raid.RaidInvites.length > 0;
+    const outcome = joinOutcome(raid.Status, raid.RaidAttendees.length > 0, invited);
+    if (outcome !== "joined") return { outcome, raid };
+
+    try {
+      if (raid.Status === 1) {
+        await RaidModule.AddUserToRaid(memberId, raidId);
+      } else {
+        await RaidModule.AddAttendeeToRaid(raidId, memberId);
+        global.client.lfg
+          .send({
+            content: `<@${memberId}> joined **${RaidEmbeds.safeTitle(raid)}**, which is picking a time.`,
+            allowedMentions: { parse: [] },
+          })
+          .catch((err) => log.error("Failed to announce the late sign-up in lfg:", err));
+      }
+    } catch (err: any) {
+      // Two clicks at once: the primary key keeps the second one out.
+      if (err?.code === "P2002") return { outcome: "already", raid };
+      throw err;
+    }
+    if (invited) {
+      await global.client.prisma.raidInvites.updateMany({
+        where: { RaidId: raidId, MemberId: memberId },
+        data: { Status: InviteStatus.Joined },
+      });
+    }
+    return { outcome, raid };
+  }
+
+  /**
+   * Takes a member off a raid together with their votes: a vote left behind
+   * used to count towards booking a time they won't be there for.
+   * Returns false when they weren't signed up.
+   */
+  static async leaveRaid(raidId: number, memberId: string): Promise<boolean> {
+    const [, removed] = await global.client.prisma.$transaction([
+      global.client.prisma.raidAvailability.deleteMany({
+        where: { MemberId: memberId, RaidSchedulingOption: { RaidId: raidId } },
+      }),
+      global.client.prisma.raidAttendees.deleteMany({ where: { RaidId: raidId, MemberId: memberId } }),
+    ]);
+    if (removed.count > 0) await RaidModule.touchRaid(raidId);
+    return removed.count > 0;
   }
 
   static async AddUserToRaid(userId: string, raidId: number) {

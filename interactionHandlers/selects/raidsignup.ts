@@ -1,4 +1,5 @@
 import { RaidModule } from "../../modules/RaidModule";
+import { RaidEmbeds } from "../../modules/RaidEmbeds";
 import {
   ActionRowBuilder,
   ButtonBuilder,
@@ -14,52 +15,34 @@ export default class RaidSignupHandler implements IHandler {
   async execute(interaction: StringSelectMenuInteraction) {
     if (!interaction.isStringSelectMenu()) return;
 
-    let raid = await global.client.prisma.raids.findUnique({
-      where: {
-        ID: parseInt(interaction.values[0]),
-      },
-    });
+    const raidId = parseInt(interaction.values[0], 10);
+    await interaction.deferReply({ ephemeral: true });
+    const { outcome } = await RaidModule.joinRaid(raidId, interaction.user.id);
 
-    if (!raid || raid.Status !== 1) {
-      interaction.reply({
-        content: "This raid is no longer accepting signups.",
-        ephemeral: true,
-      });
-      return;
-    }
-
-    let attending = await global.client.prisma.raidAttendees.count({
-      where: {
-        RaidId: parseInt(interaction.values[0]),
-        MemberId: interaction.user.id,
-      },
-    });
-
-    if (attending > 0) {
-      let row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    if (outcome === "already") {
+      const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
-          .setCustomId("raidunsub_" + interaction.values[0])
+          .setCustomId(`raidunsub_${raidId}`)
           .setLabel("Unsubscribe")
-          .setStyle(ButtonStyle.Secondary)
+          .setStyle(ButtonStyle.Secondary),
+        RaidEmbeds.buildInviteButton(raidId)
       );
-
-      interaction.reply({
+      await interaction.editReply({
         content:
           "You've previously enlisted for the raid! Should you wish to opt out, simply hit the button below to withdraw your participation.",
         components: [row],
-        ephemeral: true,
       });
       return;
     }
+    if (outcome !== "joined") {
+      await interaction.editReply({ content: "This raid is no longer accepting signups." });
+      return;
+    }
 
-    await RaidModule.AddUserToRaid(
-      interaction.user.id,
-      parseInt(interaction.values[0])
-    );
-    await interaction.reply({
+    await interaction.editReply({
       content:
         "You've successfully enlisted for the raid! Type /raids again to view any updates or changes.",
-      ephemeral: true,
+      components: [RaidEmbeds.buildInviteRow(raidId)],
     });
     await offerTimezoneOnce(interaction);
   }

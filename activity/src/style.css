@@ -773,7 +773,97 @@ input:focus-visible {
   flex: none;
 }
 
+.invited-by {
+  color: var(--flame);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+/* ── Invite dialog ── */
+
+.invite-list {
+  height: min(320px, 45vh);
+  margin: 12px 0;
+  overflow-y: auto;
+  border-radius: var(--radius-small);
+  background: var(--well);
+}
+
+.invite-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+.invite-row:hover {
+  background: rgb(255 240 225 / 0.05);
+}
+
+.invite-row:has(input:disabled) {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.invite-row input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  box-shadow: none;
+  accent-color: var(--flame);
+}
+
+.invite-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.invite-row .muted {
+  flex: none;
+  font-size: 13px;
+}
+
+.invite-note {
+  padding: 14px;
+  text-align: center;
+}
+
+.invite-status {
+  font-size: 13px;
+}
+
+.invite-status.bad {
+  color: var(--danger);
+}
+
 /* ── Scheduling board ── */
+
+.people-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.people-head .section-label {
+  margin: 0;
+}
+
+.hero-answers {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
 
 .btn.back {
   margin: -8px 0 10px -10px;

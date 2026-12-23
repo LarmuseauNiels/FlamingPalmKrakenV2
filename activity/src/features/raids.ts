@@ -2,6 +2,7 @@ import type { Session } from "../auth";
 import {
   closeRaid,
   createRaid,
+  declineInvite,
   getRaidBoard,
   getRaids,
   joinRaid,
@@ -15,6 +16,7 @@ import {
 } from "../api";
 import { icon } from "../icons";
 import type { Feature } from "../shell";
+import { openInviteDialog } from "../inviteDialog";
 import {
   avatar,
   bar,
@@ -55,8 +57,10 @@ function goToBoard(view: HTMLElement, session: Session, raidId: number): void {
 async function showList(view: HTMLElement, session: Session): Promise<void> {
   renderSkeleton(view, "rows", "Loading raids…");
   const raids = await getRaids(session.token);
-  const scheduling = raids.filter((r) => r.status === RaidStatus.Scheduling);
-  const open = raids.filter((r) => r.status === RaidStatus.Open);
+  const invites = raids.filter((r) => r.invitedBy !== null && !r.attending);
+  const others = raids.filter((r) => !invites.includes(r));
+  const scheduling = others.filter((r) => r.status === RaidStatus.Scheduling);
+  const open = others.filter((r) => r.status === RaidStatus.Open);
   const reload = (): void => goToList(view, session);
 
   const form = createForm(session, reload);
@@ -75,6 +79,7 @@ async function showList(view: HTMLElement, session: Session): Promise<void> {
     raids.length === 0
       ? "Get a group together and find a time that works."
       : [
+          invites.length > 0 && plural(invites.length, "invite"),
           scheduling.length > 0 && `${scheduling.length} picking a time`,
           open.length > 0 && `${open.length} open for sign-ups`,
         ]
@@ -90,6 +95,17 @@ async function showList(view: HTMLElement, session: Session): Promise<void> {
     );
   }
 
+  if (invites.length > 0) {
+    page.push(
+      listSection("Invites for you", invites, session, reload, (raid) =>
+        inviteAnswers(session, raid, (joined) =>
+          // They missed the first call for times, so take them straight to the board.
+          joined && raid.status === RaidStatus.Scheduling ? goToBoard(view, session, raid.id) : reload()
+        )
+      )
+    );
+  }
+
   if (scheduling.length > 0) {
     page.push(
       listSection("Picking a time", scheduling, session, reload, (raid) => {
@@ -98,7 +114,7 @@ async function showList(view: HTMLElement, session: Session): Promise<void> {
           ? button("Pick times", "", "calendar")
           : button("View board", "secondary", "calendar");
         go.addEventListener("click", () => goToBoard(view, session, raid.id));
-        return go;
+        return raid.attending ? [inviteButton(session, raid), go] : [go];
       })
     );
   }
@@ -106,7 +122,7 @@ async function showList(view: HTMLElement, session: Session): Promise<void> {
   if (open.length > 0) {
     page.push(
       listSection("Open for sign-ups", open, session, reload, (raid) => {
-        if (raid.attending) return null;
+        if (raid.attending) return [inviteButton(session, raid)];
         const join = button("Join", "", "plus");
         join.addEventListener("click", () => {
           join.disabled = true;
@@ -116,12 +132,47 @@ async function showList(view: HTMLElement, session: Session): Promise<void> {
             // Joining can push a raid into scheduling, so re-read the list.
             .finally(reload);
         });
-        return join;
+        return [join];
       })
     );
   }
 
   view.replaceChildren(...page);
+}
+
+function inviteButton(session: Session, raid: { id: number; title: string }): HTMLButtonElement {
+  const node = button("Invite", "secondary", "invite");
+  node.title = "Invite people to this raid";
+  node.addEventListener("click", () => openInviteDialog(session, raid.id, raid.title));
+  return node;
+}
+
+/** "Can't make it" and "Join" for an invite the viewer hasn't answered. */
+function inviteAnswers(
+  session: Session,
+  raid: { id: number; title: string },
+  onAnswered: (joined: boolean) => void
+): HTMLButtonElement[] {
+  const decline = button("Can't make it", "ghost");
+  const join = button("Join", "", "plus");
+  const answer = (request: Promise<void>, joined: boolean, done: string): void => {
+    decline.disabled = join.disabled = true;
+    request
+      .then(() => {
+        toast(done);
+        onAnswered(joined);
+      })
+      .catch((err) => {
+        toast(describe(err), "bad");
+        // Closed or answered elsewhere: re-read instead of leaving dead buttons.
+        onAnswered(false);
+      });
+  };
+  decline.addEventListener("click", () =>
+    answer(declineInvite(session.token, raid.id), false, `Declined ${raid.title}.`)
+  );
+  join.addEventListener("click", () => answer(joinRaid(session.token, raid.id), true, `You joined ${raid.title}.`));
+  return [decline, join];
 }
 
 /** The same two fields as /create-raid. */
@@ -178,8 +229,8 @@ function listSection(
   raids: RaidSummary[],
   session: Session,
   onClosed: () => void,
-  /** The row's main button, or null when there's nothing to do. */
-  action: (raid: RaidSummary) => HTMLElement | null
+  /** The row's buttons, the main one last. */
+  actionsFor: (raid: RaidSummary) => HTMLElement[]
 ): HTMLElement {
   const section = el("section", "raid-section");
   section.append(el("h3", "section-label", heading));
@@ -199,6 +250,9 @@ function listSection(
       head.append(pill);
     }
     text.append(head);
+    if (raid.invitedBy && !raid.attending) {
+      text.append(el("span", "invited-by", `${raid.invitedBy} invited you`));
+    }
 
     if (raid.status === RaidStatus.Open) {
       const missing = raid.minPlayers - raid.attendeeCount;
@@ -221,8 +275,7 @@ function listSection(
     row.append(emblem, text);
     const actions = el("div", "raid-actions");
     if (raid.canClose) actions.append(closeButton(session, raid.id, raid.title, onClosed));
-    const main = action(raid);
-    if (main) actions.append(main);
+    actions.append(...actionsFor(raid));
     if (actions.childElementCount > 0) row.append(actions);
     section.append(row);
   }
@@ -260,9 +313,16 @@ async function showBoard(view: HTMLElement, session: Session, raidId: number): P
   const summary = el("p", "muted");
   heroText.append(status, title, summary);
   const close = closeButton(session, raidId, board.title, () => goToList(view, session));
-  hero.append(emblem, heroText, close);
+  const invite = inviteButton(session, board);
+  const answers = el("div", "hero-answers");
+  answers.append(
+    ...inviteAnswers(session, board, (joined) => (joined ? goToBoard(view, session, raidId) : goToList(view, session)))
+  );
+  hero.append(emblem, heroText, answers, close);
 
   const peopleLabel = el("h3", "section-label");
+  const peopleHead = el("div", "people-head");
+  peopleHead.append(peopleLabel, invite);
   const people = el("div", "people");
   const grid = el("div", "board-grid");
 
@@ -279,7 +339,7 @@ async function showBoard(view: HTMLElement, session: Session, raidId: number): P
   submit.type = "submit";
   form.append(label, input, submit);
 
-  view.replaceChildren(back, hero, peopleLabel, people, grid, form);
+  view.replaceChildren(back, hero, peopleHead, people, grid, form);
 
   const isIn = (option: RaidOption): boolean =>
     pending.get(option.id) ?? option.voters.includes(session.userId);
@@ -295,6 +355,9 @@ async function showBoard(view: HTMLElement, session: Session, raidId: number): P
 
     title.textContent = board.title;
     close.hidden = !board.canClose;
+    const takesPlayers = board.status === RaidStatus.Open || board.status === RaidStatus.Scheduling;
+    invite.hidden = !(board.attending && takesPlayers);
+    answers.hidden = !(board.invitedBy !== null && !board.attending && takesPlayers);
     summary.textContent = describeBoard(board);
     hero.dataset.status = String(board.status);
     status.textContent = STATUS_LABELS[board.status] ?? "";
@@ -523,7 +586,9 @@ function describeBoard(board: RaidBoard): string {
     default:
       return board.attending
         ? `Tap every time you can make. The first time ${board.minPlayers} people are in on gets locked in automatically.`
-        : `You're not signed up for this raid, so you can watch but not vote. It locks in once ${board.minPlayers} people agree on a time.`;
+        : board.invitedBy !== null
+          ? `${board.invitedBy} invited you. Join to vote on a time; it locks in once ${board.minPlayers} people agree on one.`
+          : `You're not signed up for this raid, so you can watch but not vote. It locks in once ${board.minPlayers} people agree on a time.`;
   }
 }
 

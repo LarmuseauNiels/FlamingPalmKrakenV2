@@ -1,6 +1,7 @@
 import { SlashCommandBuilder } from "discord.js";
 import { IHandler } from "../../interfaces/IHandler";
 import { RaidModule } from "../../modules/RaidModule";
+import { RaidEmbeds } from "../../modules/RaidEmbeds";
 import { createLogger } from "../../utils/logger";
 
 const log = createLogger("CreateRaid");
@@ -29,12 +30,13 @@ export default class CreateRaidCommand implements IHandler {
     const title = interaction.options.getString("title");
     const minPlayers = interaction.options.getInteger("minplayers");
 
-    await RaidModule.CreateRaid(title, minPlayers, interaction.user.id);
+    const raid = await RaidModule.CreateRaid(title, minPlayers, interaction.user.id);
 
     interaction
       .reply({
         content:
-          "Successfully created a new raid! Check out the updated list by typing /raids.",
+          "Successfully created a new raid! Check out the updated list by typing /raids, or invite the people you want along.",
+        components: [RaidEmbeds.buildInviteRow(raid.ID)],
         ephemeral: true,
       })
       .catch((err: unknown) => log.error("Failed to reply:", err));

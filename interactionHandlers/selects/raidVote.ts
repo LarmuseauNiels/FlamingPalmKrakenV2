@@ -24,6 +24,15 @@ export default class RaidVoteHandler implements IHandler {
     const selectedOptionIds = interaction.values.map((v) => parseInt(v));
 
     try {
+      // An old DM still has its menu after someone leaves the raid.
+      const attending = await global.client.prisma.raidAttendees.count({
+        where: { RaidId: raidId, MemberId: interaction.user.id },
+      });
+      if (attending === 0) {
+        await interaction.reply({ content: "You're not signed up for this raid anymore.", ephemeral: true });
+        return;
+      }
+
       // 1. Get all options for this raid to clear only this raid's availability for the user
       const raidOptions = await global.client.prisma.raidSchedulingOption.findMany({
         where: { RaidId: raidId },

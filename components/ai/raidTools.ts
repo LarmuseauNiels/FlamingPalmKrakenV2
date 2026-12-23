@@ -187,40 +187,25 @@ export async function joinRaidString(rawArgs: string | object, authorId: string)
     return "Unable to determine which member is joining.";
   }
 
-  // Check the raid exists and is open (Status 1)
-  const raid = await globalThis.client.prisma.raids.findFirst({
-    where: { ID: raidId },
-    include: { RaidAttendees: true },
-  });
-
-  if (!raid) {
-    return `Raid ${raidId} not found.`;
-  }
-
-  if (raid.Status !== 1) {
-    const statusMap: Record<number, string> = {
-      2: "currently in the scheduling phase",
-      3: "already scheduled",
-      4: "cancelled",
-    };
-    return `Cannot join "${raid.Title}" — this raid is ${statusMap[raid.Status ?? 1] ?? "not open for joining"}.`;
-  }
-
-  // Check if already joined
-  const alreadyJoined = raid.RaidAttendees.some((a: any) => a.MemberId === authorId);
-  if (alreadyJoined) {
-    return `You are already signed up for "${raid.Title}".`;
-  }
-
   try {
-    await RaidModule.AddUserToRaid(authorId, raidId);
-    const attendeeCount = raid.RaidAttendees.length + 1;
-    return `Successfully joined "${raid.Title}" (ID: ${raidId}). You are attendee ${attendeeCount} of ${raid.MinPlayers ?? 4} needed. The raid channel has been updated.`;
-  } catch (err: any) {
-    // Handle unique constraint violation (already joined)
-    if (err?.code === "P2002") {
-      return `You are already signed up for "${raid.Title}".`;
+    const { outcome, raid } = await RaidModule.joinRaid(raidId, authorId);
+    if (!raid) return `Raid ${raidId} not found.`;
+    switch (outcome) {
+      case "already":
+        return `You are already signed up for "${raid.Title}".`;
+      case "inviteOnly":
+        return `Cannot join "${raid.Title}" — it is picking a time, so only members invited by someone in the raid can still join.`;
+      case "joined": {
+        if (raid.Status === 2) {
+          return `Successfully joined "${raid.Title}" (ID: ${raidId}). It is already picking a time: use getRaidDetails for the options, then setRaidAvailability or suggestRaidTime.`;
+        }
+        const attendeeCount = await globalThis.client.prisma.raidAttendees.count({ where: { RaidId: raidId } });
+        return `Successfully joined "${raid.Title}" (ID: ${raidId}). You are attendee ${attendeeCount} of ${raid.MinPlayers ?? 4} needed. The raid channel has been updated.`;
+      }
+      default:
+        return `Cannot join "${raid.Title}" — this raid is not open for joining.`;
     }
+  } catch (err) {
     log.error("Failed to join raid:", err);
     return "Failed to join the raid. Please try again or use the raid channel directly.";
   }
@@ -259,15 +244,7 @@ export async function leaveRaidString(rawArgs: string | object, authorId: string
   }
 
   try {
-    await globalThis.client.prisma.raidAttendees.delete({
-      where: {
-        RaidId_MemberId: {
-          RaidId: raidId,
-          MemberId: authorId,
-        },
-      },
-    });
-    await RaidModule.touchRaid(raidId);
+    if (!(await RaidModule.leaveRaid(raidId, authorId))) return `You are not signed up for "${raid.Title}".`;
 
     // Post a channel update so the raid list reflects the change
     ChannelUpdates.MessageWithRaid(`<@${authorId}> has left the raid: **${RaidEmbeds.safeTitle(raid)}**`).catch((err) =>
@@ -276,11 +253,7 @@ export async function leaveRaidString(rawArgs: string | object, authorId: string
 
     const remaining = raid.RaidAttendees.length - 1;
     return `Successfully left "${raid.Title}". There are now ${remaining} attendee(s) signed up.`;
-  } catch (err: any) {
-    // Handle record not found (already left)
-    if (err?.code === "P2025") {
-      return `You are not signed up for "${raid.Title}".`;
-    }
+  } catch (err) {
     log.error("Failed to leave raid:", err);
     return "Failed to leave the raid. Please try again or use the raid channel directly.";
   }

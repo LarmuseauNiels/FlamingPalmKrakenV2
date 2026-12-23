@@ -16,7 +16,7 @@ export default class interactionCreate implements IEvent {
     try {
       if (interaction.isButton()) {
         await this.handleButton(interaction);
-      } else if (interaction.isStringSelectMenu()) {
+      } else if (interaction.isStringSelectMenu() || interaction.isUserSelectMenu()) {
         await this.handleSelectMenu(interaction);
       } else if (interaction.isMessageContextMenuCommand() || interaction.isUserContextMenuCommand()) {
         await this.handleContextMenu(interaction);

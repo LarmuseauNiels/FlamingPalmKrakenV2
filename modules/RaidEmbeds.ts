@@ -296,7 +296,74 @@ export abstract class RaidEmbeds {
         .setStyle(ButtonStyle.Secondary)
     );
     const board = this.buildRaidBoardButton(raidId);
-    return board ? row.addComponents(board) : row;
+    if (board) row.addComponents(board);
+    return row.addComponents(this.buildInviteButton(raidId));
+  }
+
+  /** Opens the member picker (buttons/raidInvitePick.ts). */
+  static buildInviteButton(raidId: number): ButtonBuilder {
+    return new ButtonBuilder()
+      .setCustomId(`raidInvitePick_${raidId}`)
+      .setLabel("Invite players")
+      .setEmoji("📨")
+      .setStyle(ButtonStyle.Secondary);
+  }
+
+  static buildInviteRow(raidId: number) {
+    return new ActionRowBuilder<ButtonBuilder>().addComponents(this.buildInviteButton(raidId));
+  }
+
+  /** The personal invite, sent as a DM (or in LFG to members with closed DMs). */
+  static buildInviteMessage(
+    raid: Raids & { RaidAttendees: Pick<RaidAttendees, "MemberId">[]; RaidSchedulingOption: Pick<RaidSchedulingOption, "Timestamp">[] },
+    inviter: { id: string; name: string }
+  ) {
+    const needed = this.minPlayers(raid);
+    const signedUp = raid.RaidAttendees.length;
+    const lines = [`<@${inviter.id}> would like you to join this raid.`];
+    if (raid.Status === 2) {
+      const now = Date.now();
+      const times = raid.RaidSchedulingOption.flatMap((o) => (o.Timestamp && o.Timestamp.getTime() > now ? [o.Timestamp] : []))
+        .sort((a, b) => a.getTime() - b.getTime())
+        .map((time) => `• ${timeTag(time)}`);
+      lines.push(
+        times.length > 0
+          ? `The group is picking a time. Suggested so far:\n${joinCapped(times, { limit: 5, separator: "\n" })}`
+          : "The group is picking a time. Join to suggest when you can play."
+      );
+    } else {
+      lines.push(
+        `${progressBar(signedUp, needed)} **${signedUp}/${needed}** · ${this.spotsText(signedUp, needed)}\n` +
+          "Once enough players have joined, everyone gets a DM to choose a time."
+      );
+    }
+
+    const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+      new ButtonBuilder().setCustomId(`raidInvite_join_${raid.ID}`).setLabel("Join").setEmoji("⚔️").setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId(`raidInvite_decline_${raid.ID}`).setLabel("Can't make it").setStyle(ButtonStyle.Secondary)
+    );
+    return {
+      // Plain text up top: it's what the push notification shows.
+      content: `📨 ${safeText(inviter.name, 100)} invited you to **${this.safeTitle(raid)}**`,
+      embeds: [
+        baseEmbed("info", `${RAIDS_FOOTER} · Raid #${raid.ID}`)
+          .setTitle(`📨 Raid invite: ${this.safeTitle(raid)}`)
+          .setDescription(lines.join("\n\n"))
+          .addFields(this.playersField(raid)),
+      ],
+      components: [row],
+    };
+  }
+
+  /** What an invite turns into once it's answered. */
+  static buildInviteAnswer(raid: Pick<Raids, "Title">, joined: boolean) {
+    return joined
+      ? baseEmbed("success", RAIDS_FOOTER)
+          .setTitle(`✅ You're in: ${this.safeTitle(raid)}`)
+          .setDescription("Once enough players have joined, you'll get a DM to choose a time.")
+      : baseEmbed("neutral", RAIDS_FOOTER)
+          .setTitle(`Invite declined: ${this.safeTitle(raid)}`)
+          .setDescription("No problem, maybe next time. `/raids` lists everything that's looking for players.");
   }
 
   /**

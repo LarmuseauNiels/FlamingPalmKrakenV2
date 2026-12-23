@@ -389,7 +389,8 @@ export const SYSTEM_PROMPT =
   "- When a member asks for a Discord timestamp or wants to convert a time, use the getTimestamp tool with their date/time input.\n" +
   "- When a member asks about their palm tree points balance, use the getMemberPoints tool.\n" +
   "- When a member asks about game server status (e.g. 'is the Minecraft server up?'), use the getGameServerStatus tool. Also use it when they ask who or how many people are playing on a server.\n" +
-  "- When a member asks to join a raid, use getRaids to find the raid ID if needed, then call joinRaid. Only join raids that are open (Status 1).\n" +
+  "- When a member asks to join a raid, use getRaids to find the raid ID if needed, then call joinRaid. Only join raids that are open (Status 1), or in scheduling (Status 2) when the member was invited.\n" +
+  "- You cannot invite others yourself: members signed up for a raid can use /raid-invite, the Invite players button or the raid board.\n" +
   "- When a member asks to leave a raid, use getMyRaids or getRaids to find the raid ID if needed, then call leaveRaid.\n" +
   "- When a member asks what they're signed up for, when their next raid is, or what they still have to vote on, use getMyRaids.\n" +
   "- When a member says when they can or can't play for a raid that is in scheduling, look up its time options (getMyRaids or getRaidDetails), match what they said to the option letters in their timezone, and call setRaidAvailability. " +

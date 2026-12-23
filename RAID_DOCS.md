@@ -44,7 +44,16 @@ Create a new raid and add it to the list.
 
 **Example:** `/create-raid title:Minecraft Hardcore minplayers:5`
 
-After creating a raid, tell others to join it with `/raids`.
+After creating a raid, press **Invite players** to ask people personally, or tell others to join it with `/raids`.
+
+### `/raid-invite`
+Invite someone to a raid you're signed up for. See [Inviting players](#inviting-players).
+
+**Options:**
+| Option | Required | Description |
+|--------|----------|-------------|
+| `raid` | Yes | One of your raids that still takes players (pick it from the list). |
+| `user` | Yes | Who to invite. |
 
 ### `/raid-votes`
 Check the current vote tally for a raid that is in the Scheduling phase.
@@ -64,7 +73,23 @@ Check the current vote tally for a raid that is in the Scheduling phase.
 
 If you try to join a raid you are already signed up for, the bot lets you **unsubscribe** instead via an "Unsubscribe" button in the reply.
 
-> Raids only accept new members while they are in **Open** status. Once scheduling has started, new sign-ups are not accepted.
+> Raids are open to everyone while they are in **Open** status. Once scheduling has started, only people who were [invited](#inviting-players) can still join.
+
+---
+
+## Inviting Players
+
+Anyone signed up for a raid can invite others while it is **Open** or **Scheduling**:
+
+- press **Invite players** (after creating or joining a raid, or in the scheduling DM) and pick up to 10 people,
+- use `/raid-invite`, or
+- press **Invite** on the raid in the Activity's **⚔️ Raids** tab.
+
+Everyone invited gets a DM with **Join** and **Can't make it**. If their DMs are closed, they are
+pinged in the LFG channel instead. Someone who joins while the raid is picking a time gets the
+voting menu straight away. If they can't make it, only the person who invited them is told.
+
+Each person can be invited to a raid once, and you can send 25 invites a day.
 
 ---
 
@@ -72,7 +97,7 @@ If you try to join a raid you are already signed up for, the bot lets you **unsu
 
 1. Type `/raids` and select the raid you already joined.
 2. The bot tells you that you're already enlisted and shows an **Unsubscribe** button.
-3. Click the button to remove yourself.
+3. Click the button to remove yourself. Any votes you cast on times are removed too.
 
 ---
 

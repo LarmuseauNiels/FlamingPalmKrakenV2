@@ -82,11 +82,13 @@ export abstract class RaidScheduler {
       // No default slots: members suggest their own times (DM button, raid
       // board or the AI). Each new suggestion is sent to every attendee
       // (see suggestTime), so the first one is what opens the vote.
-      await global.client.prisma.raids.update({
-        where: { ID: raidId },
+      // Claimed with a conditional update: two people joining at the same moment
+      // both get here, and only one of them may send everyone the DMs.
+      const claimed = await global.client.prisma.raids.updateMany({
+        where: { ID: raidId, Status: 1 },
         data: { Status: 2 },
       });
-      await this.SendSchedulingMessage(raidId);
+      if (claimed.count > 0) await this.SendSchedulingMessage(raidId);
     }
   }
 
@@ -162,6 +164,9 @@ export abstract class RaidScheduler {
     const raid = await this.getRaid(raidId);
     if (raid == null) {
       throw new RaidRuleError("This raid is not in scheduling.");
+    }
+    if (!raid.RaidAttendees.some((a) => a.MemberId === memberId)) {
+      throw new RaidRuleError("You're not signed up for this raid anymore.");
     }
     if (timestamp.getTime() <= Date.now()) {
       throw new RaidRuleError("That time is in the past.");
@@ -455,7 +460,9 @@ export abstract class RaidScheduler {
     }
   ) {
     let votes = new Map<RaidSchedulingOption, string[]>();
-    
+    // Votes of people who left before leaveRaid() cleaned them up don't count.
+    const attending = new Set(raid.RaidAttendees.map((a) => a.MemberId));
+
     // Fetch all availability for all options of this raid
     const optionsWithAvailability = await global.client.prisma.raidSchedulingOption.findMany({
       where: { RaidId: raid.ID },
@@ -466,7 +473,7 @@ export abstract class RaidScheduler {
       // Find the original option object to use as key
       const originalOption = raid.RaidSchedulingOption.find(o => o.ID === option.ID);
       if (originalOption) {
-        votes.set(originalOption, option.RaidAvailability.map(a => a.MemberId));
+        votes.set(originalOption, option.RaidAvailability.map(a => a.MemberId).filter(id => attending.has(id)));
       }
     });
 

@@ -1,6 +1,7 @@
 /** Confirm buttons: tools that change something only run after the member presses a button. */
 import { createLogger } from "../../utils/logger";
 import { TimeParser } from "../../utils/TimeParser";
+import { joinOutcome } from "../../modules/RaidModule";
 import { ToolContext } from "./types";
 import { checkSchedulingAttendee } from "./raidTools";
 import { checkMemberHasAnyRole, formatTime, parseArgs } from "./toolHelpers";
@@ -55,13 +56,17 @@ export async function checkConfirmable(name: string, args: any, ctx: ToolContext
       if (typeof args.raidId !== "number") return { error: "A valid numeric raid ID is required." };
       const raid = await globalThis.client.prisma.raids.findFirst({
         where: { ID: args.raidId },
-        include: { RaidAttendees: { where: { MemberId: ctx.authorId } } },
+        include: { RaidAttendees: { where: { MemberId: ctx.authorId } }, RaidInvites: { where: { MemberId: ctx.authorId } } },
       });
       if (!raid) return { error: `Raid ${args.raidId} not found.` };
       const signedUp = raid.RaidAttendees.length > 0;
       if (name === "joinRaid") {
-        if (raid.Status !== 1) return { error: `Cannot join "${raid.Title}" — it is no longer open for sign-ups.` };
-        if (signedUp) return { error: `The member is already signed up for "${raid.Title}".` };
+        const outcome = joinOutcome(raid.Status, signedUp, raid.RaidInvites.length > 0);
+        if (outcome === "inviteOnly") {
+          return { error: `Cannot join "${raid.Title}" — it is picking a time, so only members invited by someone in the raid can still join.` };
+        }
+        if (outcome === "closed") return { error: `Cannot join "${raid.Title}" — it is no longer open for sign-ups.` };
+        if (outcome === "already") return { error: `The member is already signed up for "${raid.Title}".` };
         return { label: `Join "${raid.Title}"`, args: { raidId: raid.ID } };
       }
       if (!signedUp) return { error: `The member is not signed up for "${raid.Title}".` };

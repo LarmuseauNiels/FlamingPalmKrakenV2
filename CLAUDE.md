@@ -29,7 +29,7 @@ FlamingPalmKrakenV2/
 ├── captain-definition        # CapRover Docker config (port 80, node:24-alpine)
 ├── tsconfig.json             # TypeScript config (ES2020, Node16, strict)
 ├── prisma/
-│   ├── schema.prisma         # MySQL schema (30 models)
+│   ├── schema.prisma         # MySQL schema (31 models)
 │   └── migrations/           # Prisma migration history
 ├── components/
 │   ├── FpgClient.ts          # Extended Discord.js Client — core hub class
@@ -44,9 +44,9 @@ FlamingPalmKrakenV2/
 │   └── AiConversationStore.ts # Persists AI conversations + pending Confirm buttons (AiConversation table)
 ├── events/                   # Discord.js event handlers (10 files)
 ├── interactionHandlers/
-│   ├── commands/             # 27 slash command handlers
-│   ├── buttons/              # 11 button interaction handlers
-│   ├── selects/              # 4 select menu handlers
+│   ├── commands/             # 28 slash command handlers
+│   ├── buttons/              # 13 button interaction handlers
+│   ├── selects/              # 5 select menu handlers
 │   ├── contextmenus/         # 3 right-click context menu handlers
 │   └── disabledCommands/     # Archived/disabled commands, e.g. SecretSanta (not loaded, excluded from tsc)
 ├── activity/                 # Discord Activity SPA (Vite + TS) — see docs/ACTIVITY_SETUP.md
@@ -54,6 +54,7 @@ FlamingPalmKrakenV2/
 ├── modules/
 │   ├── RaidModule.ts         # Raid CRUD, attendance, subscriptions
 │   ├── RaidScheduler.ts      # Automatic scheduling lifecycle
+│   ├── RaidInvites.ts        # Personal raid invites: who may send them, DM/LFG delivery, declining
 │   ├── RaidEmbeds.ts         # Discord embed builders for raids
 │   ├── AchievementsModule.ts # Achievement tracking, profile image generation
 │   ├── WebApi.ts             # Express server with Passport Discord OAuth
@@ -440,6 +441,7 @@ handler are reported and answered with an ephemeral error message by `interactio
 | `events/clientReady.ts` | Post-login setup: channels, invites, event cache |
 | `modules/RaidModule.ts` | All raid database operations |
 | `modules/RaidScheduler.ts` | Scheduling lifecycle (polls → scheduling → confirmation); `expireStaleRaids()` closes raids idle for `RAID_EXPIRY_DAYS` (runs every 15 min from `statistics.ts`). Anything that changes a raid's attendees or votes must call `RaidModule.touchRaid()` |
+| `modules/RaidInvites.ts` | Personal invites (`RaidInvites` table, one per raid and member), shared by `/raid-invite`, the `raidInvitePick_<id>` button and the Activity. `MAX_INVITES_PER_SEND` / `MAX_INVITES_PER_DAY` bound them. Members join only through `RaidModule.joinRaid()` (invited ones also while Scheduling) and leave only through `RaidModule.leaveRaid()`, which removes their votes too |
 | `modules/RaidEmbeds.ts` | All raid-related Discord embeds |
 | `modules/GoogleCalendar.ts` | Keeps confirmed raids in the Google Calendar (service-account JWT via `jsonwebtoken` + axios, no googleapis dependency). Event ID `fpgraid<raidId>`: `addRaid` inserts or (409) updates, `removeRaid` deletes (404/410 = already gone). Anything that moves a raid out of Status 3 or deletes it must call `RaidScheduler.removeFromGoogleCalendar()`; admin edits call `RaidScheduler.syncGoogleCalendar()`. Calendar calls are fire-and-forget and never block the Discord flow |
 | `modules/StatsRetention.ts` | Daily 04:40 job (started from `statistics.ts`): rolls finished days of `VoiceConnected` into `VoiceDailyActivity`, then deletes raw `Presence`/`VoiceConnected` rows older than `STATS_RETENTION_DAYS` in 10k-row batches (≤100 batches per table per run). Raw voice rows are only deleted once their day is rolled up |
@@ -473,6 +475,7 @@ Key models and their purpose:
 | `Raids` | Raid events |
 | `RaidAttendees` | Raid sign-ups |
 | `RaidAvailability` | Time availability votes |
+| `RaidInvites` | Personal raid invites and their answer (deleted with the raid) |
 | `RaidSchedulingOption` | Time options for scheduling polls |
 | `Reward` / `RewardItem` | Shop rewards and redemptions |
 | `Channel` | Tracked Discord channels |

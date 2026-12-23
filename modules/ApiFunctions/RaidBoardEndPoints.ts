@@ -5,7 +5,8 @@ import {
   RaidRuleError,
   RaidScheduler,
 } from "../RaidScheduler";
-import { RaidModule } from "../RaidModule";
+import { InviteStatus, RaidModule } from "../RaidModule";
+import { describeInvites, MAX_INVITES_PER_SEND, RaidInvites } from "../RaidInvites";
 import { createLogger } from "../../utils/logger";
 
 const log = createLogger("RaidBoardEndPoints");
@@ -28,7 +29,7 @@ export function raidBoardEndPoints(app: Express) {
     try {
       const raids = await global.client.prisma.raids.findMany({
         where: { Status: { in: [1, 2] } },
-        include: { RaidAttendees: { select: { MemberId: true } } },
+        include: { RaidAttendees: { select: { MemberId: true } }, RaidInvites: pendingInviteFor(authUser(req).id) },
         orderBy: { CreationTime: "desc" } as any,
       });
 
@@ -42,6 +43,7 @@ export function raidBoardEndPoints(app: Express) {
             status: raid.Status,
             attendeeCount: raid.RaidAttendees.length,
             attending: raid.RaidAttendees.some((a) => a.MemberId === authUser(req).id),
+            invitedBy: inviterName(raid),
             canClose,
           }))
         )
@@ -80,6 +82,7 @@ export function raidBoardEndPoints(app: Express) {
       const raid = await global.client.prisma.raids.findUnique({
         where: { ID: raidId },
         include: {
+          RaidInvites: pendingInviteFor(authUser(req).id),
           RaidAttendees: {
             include: { Members: { select: { DisplayName: true, avatar: true } } },
             orderBy: { CreationTime: "asc" } as any,
@@ -93,6 +96,7 @@ export function raidBoardEndPoints(app: Express) {
 
       if (!raid) return res.status(404).send("Raid not found");
 
+      const attending = new Set(raid.RaidAttendees.map((a) => a.MemberId));
       res.send(
         jsonify({
           id: raid.ID,
@@ -102,7 +106,8 @@ export function raidBoardEndPoints(app: Express) {
           maxOptions: MAX_SCHEDULING_OPTIONS,
           // Admins may close raids that are still open or picking a time.
           canClose: isAdminId(authUser(req).id) && (raid.Status === 1 || raid.Status === 2),
-          attending: raid.RaidAttendees.some((a) => a.MemberId === authUser(req).id),
+          attending: attending.has(authUser(req).id),
+          invitedBy: inviterName(raid),
           attendees: raid.RaidAttendees.map((a) => ({
             id: a.MemberId,
             name: a.Members?.DisplayName ?? "Unknown",
@@ -112,7 +117,7 @@ export function raidBoardEndPoints(app: Express) {
             id: o.ID,
             time: o.Timestamp,
             selected: !!o.IsSelected,
-            voters: o.RaidAvailability.map((a) => a.MemberId),
+            voters: o.RaidAvailability.map((a) => a.MemberId).filter((id) => attending.has(id)),
           })),
         })
       );
@@ -178,6 +183,64 @@ export function raidBoardEndPoints(app: Express) {
     }
   });
 
+  // GET /members/raids/:id/invites — who the caller can invite, likely players first.
+  app.get(apiPrefix + "/:id/invites", authenticateToken, async function (req, res) {
+    try {
+      const raidId = parseInt(req.params.id, 10);
+      if (isNaN(raidId)) return res.status(400).send("Invalid raid ID");
+      const { candidates, remaining } = await RaidInvites.candidates(raidId, authUser(req).id);
+      res.send(
+        jsonify({
+          maxPerSend: MAX_INVITES_PER_SEND,
+          remaining,
+          members: candidates.map(({ id, name, avatar, raidsTogether, invited }) => ({ id, name, avatar, raidsTogether, invited })),
+        })
+      );
+    } catch (err) {
+      if (err instanceof RaidRuleError) return res.status(409).send(err.message);
+      log.error("Failed to load invite candidates:", err);
+      res.status(500).send("Failed to load the member list");
+    }
+  });
+
+  // POST /members/raids/:id/invites — { memberIds } sends each of them an invite.
+  app.post(apiPrefix + "/:id/invites", authenticateToken, async function (req, res) {
+    try {
+      const raidId = parseInt(req.params.id, 10);
+      const memberIds = req.body?.memberIds;
+      if (
+        isNaN(raidId) ||
+        !Array.isArray(memberIds) ||
+        memberIds.length < 1 ||
+        memberIds.length > MAX_INVITES_PER_SEND ||
+        !memberIds.every((id) => typeof id === "string" && /^\d{17,20}$/.test(id))
+      ) {
+        return res.status(400).send(`Pick 1 to ${MAX_INVITES_PER_SEND} members to invite`);
+      }
+      const result = await RaidInvites.invite(raidId, authUser(req).id, memberIds);
+      res.send(jsonify({ sent: result.sent.map((m) => m.id), message: describeInvites(result, (m) => m.name) }));
+    } catch (err) {
+      if (err instanceof RaidRuleError) return res.status(409).send(err.message);
+      log.error("Failed to send raid invites:", err);
+      res.status(500).send("Failed to send the invites");
+    }
+  });
+
+  // POST /members/raids/:id/invites/decline — the caller turns down their own invite.
+  app.post(apiPrefix + "/:id/invites/decline", authenticateToken, async function (req, res) {
+    try {
+      const raidId = parseInt(req.params.id, 10);
+      if (isNaN(raidId)) return res.status(400).send("Invalid raid ID");
+      const { outcome } = await RaidInvites.decline(raidId, authUser(req).id);
+      if (outcome === "notInvited") return res.status(404).send("You don't have an invite for this raid");
+      if (outcome === "attending") return res.status(409).send("You've already joined this raid");
+      res.status(204).send();
+    } catch (err) {
+      log.error("Failed to decline raid invite:", err);
+      res.status(500).send("Failed to decline the invite");
+    }
+  });
+
   // POST /members/raids/:id/close — admins only: cancel an open/scheduling raid.
   app.post(apiPrefix + "/:id/close", authenticateAdmin, async function (req, res) {
     try {
@@ -195,6 +258,20 @@ export function raidBoardEndPoints(app: Express) {
       res.status(500).send("Failed to close the raid");
     }
   });
+}
+
+/** Prisma include: the member's own unanswered invite, with who sent it. */
+function pendingInviteFor(memberId: string) {
+  return {
+    where: { MemberId: memberId, Status: InviteStatus.Pending },
+    include: { Inviter: { select: { DisplayName: true } } },
+  };
+}
+
+/** Who invited the caller, or null without an unanswered invite. */
+function inviterName(raid: { RaidInvites: { Inviter: { DisplayName: string | null } }[] }): string | null {
+  const invite = raid.RaidInvites[0];
+  return invite ? invite.Inviter.DisplayName ?? "Someone" : null;
 }
 
 /** Voting is for signed-up members of a raid that is still in scheduling. */

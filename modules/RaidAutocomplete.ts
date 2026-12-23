@@ -1,4 +1,5 @@
 import { AutocompleteInteraction } from "discord.js";
+import { Prisma } from "@prisma/client";
 import { RaidEmbeds } from "./RaidEmbeds";
 
 /** Discord rejects an autocomplete response with more than 25 choices. */
@@ -12,8 +13,20 @@ export const CUSTOM_RAID_STATUS = 5;
  * choices, crashed on an untitled raid and sent the ID as a string.
  */
 export async function respondWithOwnCustomRaids(interaction: AutocompleteInteraction): Promise<void> {
+  await respondWithRaids(interaction, { Status: CUSTOM_RAID_STATUS, Creator: interaction.user.id });
+}
+
+/** Suggests the raids the caller is signed up for that still take players (/raid-invite). */
+export async function respondWithJoinedRaids(interaction: AutocompleteInteraction): Promise<void> {
+  await respondWithRaids(interaction, {
+    Status: { in: [1, 2] },
+    RaidAttendees: { some: { MemberId: interaction.user.id } },
+  });
+}
+
+async function respondWithRaids(interaction: AutocompleteInteraction, where: Prisma.RaidsWhereInput): Promise<void> {
   const raids = await global.client.prisma.raids.findMany({
-    where: { Status: CUSTOM_RAID_STATUS, Creator: interaction.user.id },
+    where,
     select: { ID: true, Title: true },
     orderBy: { ID: "desc" },
   });

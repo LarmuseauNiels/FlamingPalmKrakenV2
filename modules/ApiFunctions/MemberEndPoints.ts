@@ -100,23 +100,11 @@ export function memberEndPoints(app: Express) {
       const raidId = parseInt(req.params.id, 10);
       const userId: string = authUser(req).id;
 
-      const raid = await global.client.prisma.raids.findUnique({
-        where: { ID: raidId },
-      });
+      if (!Number.isInteger(raidId)) return res.status(404).send("Raid not found or not open");
+      const { outcome } = await RaidModule.joinRaid(raidId, userId);
+      if (outcome === "already") return res.status(409).send("Already joined this raid");
+      if (outcome !== "joined") return res.status(404).send("Raid not found or not open");
 
-      if (!raid || raid.Status !== 1) {
-        return res.status(404).send("Raid not found or not open");
-      }
-
-      const existing = await global.client.prisma.raidAttendees.count({
-        where: { RaidId: raidId, MemberId: userId },
-      });
-
-      if (existing > 0) {
-        return res.status(409).send("Already joined this raid");
-      }
-
-      await RaidModule.AddUserToRaid(userId, raidId);
       res.status(200).send("Joined raid successfully");
     } catch (err) {
       log.error("Failed to join raid:", err);

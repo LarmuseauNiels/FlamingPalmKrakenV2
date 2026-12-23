@@ -121,8 +121,8 @@ test("scheduling buttons keep their ids, with and without the raid board", () =>
       process.env.ACTIVITY_ENABLED = enabled;
       const [row] = checkRows([RaidEmbeds.buildSchedulingActionRow(7)]);
       const ids = row.components.flatMap((c: any) => c.custom_id ?? []);
-      assert.deepEqual(ids, ["raidSuggestTime_7", "raidVotes_7"]);
-      assert.equal(row.components.length, enabled === "true" ? 3 : 2);
+      assert.deepEqual(ids, ["raidSuggestTime_7", "raidVotes_7", "raidInvitePick_7"]);
+      assert.equal(row.components.length, enabled === "true" ? 4 : 3);
       const notice = RaidEmbeds.buildNewTimeNotice(raid({ Title: NASTY }), new Date(), id(1));
       check(notice.embeds[0]);
       checkRows(notice.components);

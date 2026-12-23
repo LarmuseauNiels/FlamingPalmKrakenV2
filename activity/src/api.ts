@@ -44,6 +44,8 @@ export interface RaidSummary {
   status: number;
   attendeeCount: number;
   attending: boolean;
+  /** Who invited the viewer, while they haven't answered; null otherwise. */
+  invitedBy: string | null;
   /** The viewer is an admin and may close this raid. */
   canClose: boolean;
 }
@@ -71,6 +73,8 @@ export interface RaidBoard {
   status: number;
   maxOptions: number;
   attending: boolean;
+  /** Who invited the viewer, while they haven't answered; null otherwise. */
+  invitedBy: string | null;
   /** The viewer is an admin and the raid is still open or picking a time. */
   canClose: boolean;
   attendees: RaidAttendee[];
@@ -87,7 +91,7 @@ export function createRaid(token: string, title: string, minPlayers: number): Pr
   return postJson<{ id: number }>("/members/raids", { title, minPlayers }, token);
 }
 
-/** POST /members/raids/:id/join — sign up for an open raid. */
+/** POST /members/raids/:id/join — sign up for an open raid, or one picking a time you were invited to. */
 export function joinRaid(token: string, raidId: number): Promise<void> {
   return post(`/members/raids/${raidId}/join`, {}, token);
 }
@@ -110,6 +114,38 @@ export function setAvailability(
 /** POST /members/raids/:id/options — suggest a new slot (you're counted in on it). */
 export function suggestTime(token: string, raidId: number, time: Date): Promise<{ id: number }> {
   return postJson<{ id: number }>(`/members/raids/${raidId}/options`, { time: time.toISOString() }, token);
+}
+
+export interface InviteCandidate {
+  id: string;
+  name: string;
+  avatar: string | null;
+  /** Raids you and this member both signed up for. */
+  raidsTogether: number;
+  invited: boolean;
+}
+
+export interface InviteList {
+  maxPerSend: number;
+  /** Invites you can still send today. */
+  remaining: number;
+  /** Members who aren't in the raid, likely players first. */
+  members: InviteCandidate[];
+}
+
+/** GET /members/raids/:id/invites — who you can invite. */
+export function getInviteList(token: string, raidId: number): Promise<InviteList> {
+  return getJson<InviteList>(`/members/raids/${raidId}/invites`, token);
+}
+
+/** POST /members/raids/:id/invites — DMs each member an invite; `message` says who got one. */
+export function sendInvites(token: string, raidId: number, memberIds: string[]): Promise<{ sent: string[]; message: string }> {
+  return postJson<{ sent: string[]; message: string }>(`/members/raids/${raidId}/invites`, { memberIds }, token);
+}
+
+/** POST /members/raids/:id/invites/decline — turn down your own invite; only the inviter is told. */
+export function declineInvite(token: string, raidId: number): Promise<void> {
+  return post(`/members/raids/${raidId}/invites/decline`, {}, token);
 }
 
 /** POST /members/raids/:id/close — admins only: cancel the raid and tell its players. */

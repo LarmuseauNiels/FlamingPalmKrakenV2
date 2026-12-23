@@ -255,13 +255,14 @@ Returns the list of shop items the authenticated user has previously redeemed.
 
 #### `POST /members/raids/:id/join`
 
-Joins the authenticated user to the specified raid.
+Joins the authenticated user to the specified raid: any open raid (Status 1), or one
+picking a time (Status 2) that they were invited to. Answers their invite, if any.
 
 - **Auth:** Required
 - **URL param:** `id` — numeric raid ID
 - **Response:** `200 OK` with plain text `"Joined raid successfully"`
 - **Errors:**
-  - `404` — raid not found or not open (Status ≠ 1)
+  - `404` — raid not found, or not open to this member
   - `409` — user has already joined this raid
   - `500` — unexpected server error
 
@@ -285,11 +286,12 @@ Raids that are open for sign-ups (Status 1) or picking a time (Status 2), newest
 
 ```json
 [
-  { "id": 12, "title": "Deep Rock", "minPlayers": 4, "status": 2, "attendeeCount": 5, "attending": true, "canClose": false }
+  { "id": 12, "title": "Deep Rock", "minPlayers": 4, "status": 2, "attendeeCount": 5, "attending": true, "invitedBy": null, "canClose": false }
 ]
 ```
 
 `canClose` is `true` when the caller is in `ADMIN_IDS` (see `POST /members/raids/:id/close`).
+`invitedBy` is the name of who invited the caller while that invite is unanswered, else `null`.
 
 #### `POST /members/raids`
 
@@ -319,6 +321,7 @@ Activity polls it every few seconds.
   "maxOptions": 25,
   "canClose": false,
   "attending": true,
+  "invitedBy": null,
   "attendees": [{ "id": "1234", "name": "Niels", "avatar": "a_abc123" }],
   "options": [
     { "id": 88, "time": "2026-10-14T17:00:00.000Z", "selected": false, "voters": ["1234"] }
@@ -328,6 +331,7 @@ Activity polls it every few seconds.
 
 `avatar` is the Discord avatar hash (or `null`); `selected` marks the slot the raid was locked in on.
 `canClose` is `true` when the caller is in `ADMIN_IDS` and the raid is Open or Scheduling.
+`invitedBy` is as in `GET /members/raids`. `voters` only lists members still signed up.
 
 - **Errors:** `404` — raid not found
 
@@ -357,6 +361,46 @@ that already exists just counts the caller in (no DMs or announcement).
 - **Errors:**
   - `400` — malformed time, time in the past, or the raid already has 25 slots (the DM select-menu limit)
   - `403` / `404` / `409` — as above
+
+#### `GET /members/raids/:id/invites`
+
+Who the caller can invite: server members (no bots) who aren't in the raid, those they
+raided with most first.
+
+- **Auth:** Required — caller must be signed up for the raid
+- **Response:**
+
+```json
+{
+  "maxPerSend": 10,
+  "remaining": 23,
+  "members": [{ "id": "1234", "name": "Niels", "avatar": "a_abc123", "raidsTogether": 3, "invited": false }]
+}
+```
+
+`remaining` is how many invites the caller can still send in the current 24 hours (25 a day).
+
+- **Errors:** `409` — raid not found or no longer taking players, or the caller isn't signed up (plain-text reason)
+
+#### `POST /members/raids/:id/invites`
+
+DMs each member an invite with Join / Can't make it buttons, or pings them in LFG when
+their DMs are closed. Same rules as `/raid-invite`: one invite per member per raid.
+
+- **Auth:** Required — caller must be signed up for the raid
+- **Body:** `{ "memberIds": ["123456789012345678"] }` (1 to 10)
+- **Response:** `{ "sent": ["123456789012345678"], "message": "Invited Ava. Already signed up: Bram." }`
+- **Errors:**
+  - `400` — `memberIds` missing, empty, too long or malformed
+  - `409` — as for `GET`, or the caller's previous invites are still being sent
+
+#### `POST /members/raids/:id/invites/decline`
+
+Turns down the caller's own invite; only the inviter is told.
+
+- **Auth:** Required
+- **Response:** `204`
+- **Errors:** `404` — no invite for this raid; `409` — caller already joined
 
 #### `POST /members/raids/:id/close`
 
