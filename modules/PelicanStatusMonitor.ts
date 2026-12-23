@@ -69,6 +69,20 @@ interface ServerResources {
   };
 }
 
+/** Backups change rarely, so a new one may take up to this long to show; the status job alone would ask every minute. */
+const BACKUP_CACHE_TTL_MS = 10 * 60 * 1000;
+
+interface BackupRecord {
+  completedAt: Date;
+  bytes: number;
+}
+
+interface BackupCacheEntry {
+  /** Last successful answer; its backup is null when the server has none. */
+  known: { at: number; backup: BackupRecord | null } | null;
+  pending: Promise<BackupRecord | null> | null;
+}
+
 interface LastBackup {
   age: string;     // e.g. "3h ago"
   size: string;    // e.g. "1.4GB"
@@ -206,28 +220,81 @@ async function fetchResources(baseUrl: string, apiKey: string, id: string): Prom
   return res.data.attributes;
 }
 
-async function fetchLastBackup(baseUrl: string, apiKey: string, id: string): Promise<LastBackup | null> {
-  try {
-    const res = await apiGet(baseUrl, apiKey, `/api/client/servers/${id}/backups`);
-    const successful = res.data.data
-      .filter((b: any) => b.attributes.is_successful && b.attributes.completed_at)
-      .sort((a: any, b: any) =>
-        new Date(b.attributes.completed_at).getTime() - new Date(a.attributes.completed_at).getTime()
-      );
-    if (successful.length === 0) return null;
-    const latest = successful[0].attributes;
-    return {
-      age:  formatRelativeTime(new Date(latest.completed_at)),
-      size: formatBytes(latest.bytes),
-    };
-  } catch (err: any) {
-    if (err.response?.status === 409) {
-      log.warn(`Backups locked for ${id} (server busy/conflict).`);
-    } else {
-      log.error(`Failed to fetch backups for ${id}:`, err.message || err);
+/** The newest successful backup, or null when the server has none. Throws when Pelican can't tell. */
+async function fetchLatestBackup(baseUrl: string, apiKey: string, id: string): Promise<BackupRecord | null> {
+  const res = await apiGet(baseUrl, apiKey, `/api/client/servers/${id}/backups`);
+  const successful = res.data.data
+    .filter((b: any) => b.attributes.is_successful && b.attributes.completed_at)
+    .sort((a: any, b: any) =>
+      new Date(b.attributes.completed_at).getTime() - new Date(a.attributes.completed_at).getTime()
+    );
+  if (successful.length === 0) return null;
+  const latest = successful[0].attributes;
+  return { completedAt: new Date(latest.completed_at), bytes: latest.bytes };
+}
+
+/**
+ * Last backup per server, shared by the status job and the Activity's snapshot.
+ * Failures aren't cached: the next call asks again, and until one succeeds the
+ * last known backup is returned (null when there is none).
+ */
+class BackupCache {
+  private readonly entries = new Map<string, BackupCacheEntry>();
+
+  /** Never rejects. Calls during a request share that request. */
+  async get(id: string, load: () => Promise<BackupRecord | null>): Promise<BackupRecord | null> {
+    let entry = this.entries.get(id);
+    if (!entry) {
+      entry = { known: null, pending: null };
+      this.entries.set(id, entry);
     }
-    return null;
+    if (entry.pending) return entry.pending;
+    if (entry.known && Date.now() - entry.known.at < BACKUP_CACHE_TTL_MS) return entry.known.backup;
+
+    entry.pending = this.refresh(id, entry, load);
+    return entry.pending;
   }
+
+  /** Drops servers that no longer exist, so the cache can't outgrow the panel. */
+  retainOnly(ids: string[]): void {
+    const existing = new Set(ids);
+    for (const id of this.entries.keys()) {
+      if (!existing.has(id)) this.entries.delete(id);
+    }
+  }
+
+  get size(): number {
+    return this.entries.size;
+  }
+
+  // Writes to the entry, not the map: a server dropped meanwhile stays dropped.
+  private async refresh(
+    id: string,
+    entry: BackupCacheEntry,
+    load: () => Promise<BackupRecord | null>
+  ): Promise<BackupRecord | null> {
+    try {
+      const backup = await load();
+      entry.known = { at: Date.now(), backup };
+    } catch (err: any) {
+      if (err.response?.status === 409) {
+        log.warn(`Backups locked for ${id} (server busy/conflict).`);
+      } else {
+        log.error(`Failed to fetch backups for ${id}:`, err.message || err);
+      }
+    } finally {
+      entry.pending = null;
+    }
+    return entry.known?.backup ?? null;
+  }
+}
+
+const backupCache = new BackupCache();
+
+/** The last backup as shown to members; the age is worked out now, not when it was cached. */
+async function getLastBackup(baseUrl: string, apiKey: string, id: string): Promise<LastBackup | null> {
+  const backup = await backupCache.get(id, () => fetchLatestBackup(baseUrl, apiKey, id));
+  return backup && { age: formatRelativeTime(backup.completedAt), size: formatBytes(backup.bytes) };
 }
 
 // ── Per-server embed & buttons ─────────────────────────────────────────────────
@@ -478,6 +545,7 @@ module.exports = async function (client: FpgClient) {
   async function updateStatus(): Promise<void> {
     try {
       const servers = await fetchServers(baseUrl, apiKey);
+      backupCache.retainOnly(servers.map((s) => s.identifier));
 
       for (const server of servers) {
         if (server.playerQuery?.type === "valheim" && !playerTrackers.has(server.identifier)) {
@@ -510,7 +578,7 @@ module.exports = async function (client: FpgClient) {
           const map = new Map<string, ServerExtra>();
           await Promise.all(
             servers.map(async (server) => {
-              const lastBackup = await fetchLastBackup(baseUrl, apiKey, server.identifier);
+              const lastBackup = await getLastBackup(baseUrl, apiKey, server.identifier);
               map.set(server.identifier, { lastBackup, players: null });
             })
           );
@@ -586,6 +654,8 @@ module.exports = async function (client: FpgClient) {
 
 /** Exposed for tests. */
 module.exports.buildServerEmbed = buildServerEmbed;
+module.exports.BackupCache = BackupCache;
+module.exports.BACKUP_CACHE_TTL_MS = BACKUP_CACHE_TTL_MS;
 
 module.exports.getServerStatuses = async function (): Promise<string> {
   const baseUrl = process.env.PELICAN_URL?.replace(/\/$/, "");
@@ -789,6 +859,7 @@ module.exports.getServerSnapshot = function (): Promise<ServerSnapshot[]> | null
 
   const data = (async () => {
     const servers = await fetchServers(baseUrl, apiKey);
+    backupCache.retainOnly(servers.map((s) => s.identifier));
     return Promise.all(
       servers.map(async (server): Promise<ServerSnapshot> => {
         const [res, lastBackup] = await Promise.all([
@@ -796,7 +867,7 @@ module.exports.getServerSnapshot = function (): Promise<ServerSnapshot[]> | null
             log.debug(`Snapshot: no resources for ${server.name}: ${err.message || err}`);
             return undefined;
           }),
-          fetchLastBackup(baseUrl, apiKey, server.identifier),
+          getLastBackup(baseUrl, apiKey, server.identifier),
         ]);
         const running = res?.current_state === "running" && !res.is_suspended;
         return {

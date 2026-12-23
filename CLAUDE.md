@@ -188,7 +188,7 @@ const raids = await global.client.prisma.raids.findMany(...);
 | `RAID_EXPIRY_DAYS` | Days without activity (sign-up, leave, vote, time suggestion) after which an Open/Scheduling raid expires to Status 4 (optional, default 21) |
 | `RAID_VOICE_CHANNEL_ID` | Voice channel linked in raid reminders (optional; falls back to the LFG channel) |
 | `GOOGLE_CALENDAR_ID` | Google Calendar that confirmed raids are added to — the "Flaming Palm" calendar is `3k8144vff7vu2rt7bh3redcn4c@group.calendar.google.com` (optional; off when unset) |
-| `STATS_RETENTION_DAYS` | Days raw `Presence` and `VoiceConnected` rows are kept before the daily job deletes them (optional, default 400, min 30). Voice history is rolled up per day into `VoiceDailyActivity` first, so last seen, the info chart and the year overview keep all of it; only `/give-event`'s hour-precise lookup is limited to this window |
+| `STATS_RETENTION_DAYS` | Days raw `VoiceConnected` rows (and the old `Presence` rows, no longer written) are kept before the daily job deletes them (optional, default 400, min 30). Voice history is rolled up per day into `VoiceDailyActivity` first, so last seen, the info chart and the year overview keep all of it; only `/give-event`'s hour-precise lookup is limited to this window |
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | Service account JSON key, **base64-encoded** (raw also accepted). Share the calendar with the account's `client_email` with "Make changes to events" (optional; off when unset) |
 | `ISLANDER_AWARD_POINTS` | `true` to award community Points for Islander milestones (optional, default off) |
 | `ISLANDER_POINTS_EXCHANGE` | `true` to enable the Points→island-Currency exchange button (optional, default off) |
@@ -262,7 +262,7 @@ The project deploys via **CapRover** using the `captain-definition` file. The Do
 1. Uses `node:24-alpine`
 2. Installs Manrope fonts
 3. Runs `npx prisma generate`, compiles TypeScript and builds the Activity SPA
-4. Installs ffmpeg and the latest yt-dlp for the music player
+4. Installs ffmpeg, the runtime npm packages (before the commit-SHA `ARG`, so the layer is cached) and the latest yt-dlp (after it, so every deploy updates it)
 5. Exposes port 80 for the Express web API
 6. Starts with `npm start`, which runs `prisma migrate deploy` (applying any
    pending DB migrations against `DATABASE_URL`) before launching the bot
@@ -444,11 +444,12 @@ handler are reported and answered with an ephemeral error message by `interactio
 | `modules/RaidInvites.ts` | Personal invites (`RaidInvites` table, one per raid and member), shared by `/raid-invite`, the `raidInvitePick_<id>` button and the Activity. `MAX_INVITES_PER_SEND` / `MAX_INVITES_PER_DAY` bound them. Members join only through `RaidModule.joinRaid()` (invited ones also while Scheduling) and leave only through `RaidModule.leaveRaid()`, which removes their votes too |
 | `modules/RaidEmbeds.ts` | All raid-related Discord embeds |
 | `modules/GoogleCalendar.ts` | Keeps confirmed raids in the Google Calendar (service-account JWT via `jsonwebtoken` + axios, no googleapis dependency). Event ID `fpgraid<raidId>`: `addRaid` inserts or (409) updates, `removeRaid` deletes (404/410 = already gone). Anything that moves a raid out of Status 3 or deletes it must call `RaidScheduler.removeFromGoogleCalendar()`; admin edits call `RaidScheduler.syncGoogleCalendar()`. Calendar calls are fire-and-forget and never block the Discord flow |
+| `modules/statistics.ts` | 15-minute tick: voice samples, daily login achievements, event announcements, raid upkeep. Keeps `guild.members.cache` complete, so read members from there: the full member download only runs on the first tick, every 24 h, and after a new gateway session or guild outage |
 | `modules/StatsRetention.ts` | Daily 04:40 job (started from `statistics.ts`): rolls finished days of `VoiceConnected` into `VoiceDailyActivity`, then deletes raw `Presence`/`VoiceConnected` rows older than `STATS_RETENTION_DAYS` in 10k-row batches (≤100 batches per table per run). Raw voice rows are only deleted once their day is rolled up |
 | `modules/VoiceActivity.ts` | Voice history readers (last seen, hours per day, year overview) over rollup + not-yet-rolled raw rows. Read voice history through these, not `VoiceConnected` directly, unless you only need the last `STATS_RETENTION_DAYS` |
 | `modules/AchievementsModule.ts` | Achievement logic + canvas profile image generation |
 | `modules/WebApi.ts` | Express app, Passport OAuth, JWT auth middleware |
-| `modules/PelicanStatusMonitor.ts` | Pelican panel game server status + Discord embeds |
+| `modules/PelicanStatusMonitor.ts` | Pelican panel game server status + Discord embeds. Last backups are cached for 10 minutes per server (`BACKUP_CACHE_TTL_MS`) |
 | `modules/SparkReminder.ts` | Saturday 21:00 Europe/Brussels DM reminder to `ADMIN_IDS` |
 | `modules/RaidReminders.ts` | Every minute: DMs attendees of raids starting within `RAID_REMINDER_MINUTES`, claimed via `Raids.ReminderSent`; DM failures are pinged in LFG |
 | `modules/TimezonePrompt.ts` | Timezone picker shown once after a first sign-up/vote (`Members.TimezonePromptedAt`) and before "Suggest Custom Time" when no timezone is set; handled by `selects/timezonePick.ts`. Zone names must be in `Intl.supportedValuesOf("timeZone")` (Node uses legacy names like `Europe/Kiev`) |
@@ -479,7 +480,7 @@ Key models and their purpose:
 | `RaidSchedulingOption` | Time options for scheduling polls |
 | `Reward` / `RewardItem` | Shop rewards and redemptions |
 | `Channel` | Tracked Discord channels |
-| `Presence` | Game activity samples every 15 min (no reader in the bot; pruned after `STATS_RETENTION_DAYS`) |
+| `Presence` | Old game activity samples; no longer written or read, drained by the retention job after `STATS_RETENTION_DAYS` |
 | `VoiceConnected` | Voice channel samples every 15 min (pruned after `STATS_RETENTION_DAYS`) |
 | `VoiceDailyActivity` | `VoiceConnected` rolled up per member per day; kept forever |
 | `i_Island` / `i_Building` / `i_Unit` | Island game mechanics |

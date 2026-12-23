@@ -1472,7 +1472,7 @@ Members' votes on scheduling options.
 
 ### Presence
 
-Tracks game activity (Rich Presence) events per member.
+Old game activity (Rich Presence) samples per member. No longer written; old rows are deleted after `STATS_RETENTION_DAYS`.
 
 | Field | Type | Notes |
 |-------|------|-------|
