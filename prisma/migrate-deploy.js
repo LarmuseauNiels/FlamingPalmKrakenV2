@@ -19,6 +19,11 @@ const { execSync } = require("child_process");
 // applied rather than re-run.
 const LEGACY_MIGRATIONS = ["20260311000000_add_timezone_to_members"];
 
+// Migrations whose first version failed in production and were rewritten. A
+// failed migration blocks every later start (P3009) until it is marked rolled
+// back; only safe for migrations that can be run again from the start.
+const RETRY_IF_FAILED = ["20261223120000_raid_invites"];
+
 /** @param {string} cmd */
 function run(cmd) {
   console.log(`[migrate] $ ${cmd}`);
@@ -35,6 +40,15 @@ try {
       run(`npx prisma migrate resolve --applied ${name}`);
     } catch (e) {
       console.log(`[migrate] baseline of ${name} skipped (already applied)`);
+    }
+  }
+
+  for (const name of RETRY_IF_FAILED) {
+    // Errors (and changes nothing) unless the migration is recorded as failed.
+    try {
+      run(`npx prisma migrate resolve --rolled-back ${name}`);
+    } catch (e) {
+      console.log(`[migrate] ${name} is not in a failed state, nothing to retry`);
     }
   }
 

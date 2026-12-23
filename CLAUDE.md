@@ -475,7 +475,7 @@ Key models and their purpose:
 | `Raids` | Raid events |
 | `RaidAttendees` | Raid sign-ups |
 | `RaidAvailability` | Time availability votes |
-| `RaidInvites` | Personal raid invites and their answer (deleted with the raid) |
+| `RaidInvites` | Personal raid invites and their answer (no foreign keys in the database; delete them with the raid) |
 | `RaidSchedulingOption` | Time options for scheduling polls |
 | `Reward` / `RewardItem` | Shop rewards and redemptions |
 | `Channel` | Tracked Discord channels |

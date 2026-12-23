@@ -268,6 +268,8 @@ model RaidAvailability {
 }
 
 /// Personal invites, one per raid and member (modules/RaidInvites.ts).
+/// The relations are Prisma-only: the database has no foreign keys for this
+/// table (see its migration), so deleting a raid must delete its invites too.
 model RaidInvites {
   RaidId       Int
   MemberId     String   @db.VarChar(25)
@@ -275,7 +277,7 @@ model RaidInvites {
   /// InviteStatus: 1 pending, 2 joined, 3 declined
   Status       Int      @default(1) @db.TinyInt
   CreationTime DateTime @default(now()) @db.DateTime(0)
-  Raids        Raids    @relation(fields: [RaidId], references: [ID], onDelete: Cascade, onUpdate: NoAction, map: "RaidInvites_Raids_ID_fk")
+  Raids        Raids    @relation(fields: [RaidId], references: [ID], onDelete: NoAction, onUpdate: NoAction, map: "RaidInvites_Raids_ID_fk")
   Member       Members  @relation("RaidInvites_Invitee", fields: [MemberId], references: [ID], onDelete: NoAction, onUpdate: NoAction, map: "RaidInvites_Members_ID_fk")
   Inviter      Members  @relation("RaidInvites_Inviter", fields: [InvitedBy], references: [ID], onDelete: NoAction, onUpdate: NoAction, map: "RaidInvites_Inviter_ID_fk")
 

@@ -122,6 +122,7 @@ export function raidEndPoints(app: Express) {
         }),
         global.client.prisma.raidSchedulingOption.deleteMany({ where: { RaidId: raidId } }),
         global.client.prisma.raidAttendees.deleteMany({ where: { RaidId: raidId } }),
+        global.client.prisma.raidInvites.deleteMany({ where: { RaidId: raidId } }),
         global.client.prisma.raids.delete({ where: { ID: raidId } }),
       ]);
       RaidScheduler.removeFromGoogleCalendar(raidId);
