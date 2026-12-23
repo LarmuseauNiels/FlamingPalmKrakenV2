@@ -159,15 +159,15 @@ test("votes: 25 times with 40 voters each, one without a time", () => {
 });
 
 test("store: empty, sold out, sale and overflow", () => {
-  const reward = (over: object = {}) => ({ Title: "Game", Price: 1500, nonSalePrice: null, visible: true, RewardItem: [{}], ...over });
+  const reward = (over: object = {}) => ({ Title: "Game", Price: 1500, nonSalePrice: null, visible: true, _count: { RewardItem: 1 }, ...over });
   assert.match(check(buildStoreMessage([], user).embeds[0]).description!, /empty/);
   assert.match(check(buildStoreMessage([reward({ visible: false })], user).embeds[0]).description!, /empty/);
-  assert.match(check(buildStoreMessage([reward({ RewardItem: [] })], user).embeds[0]).description!, /sold out/);
+  assert.match(check(buildStoreMessage([reward({ _count: { RewardItem: 0 } })], user).embeds[0]).description!, /sold out/);
 
   const sale = check(buildStoreMessage([reward({ nonSalePrice: 2000 })], user).embeds[0]).fields![0];
   assert.equal(sale.value, "**1,500 🌴** ~~2,000~~\n1 in stock · 🏷️ Sale");
 
-  const many = Array.from({ length: 70 }, (_, i) => reward({ Title: NASTY + NASTY.slice(0, 25), nonSalePrice: 99999, RewardItem: i < 40 ? [{}] : [] }));
+  const many = Array.from({ length: 70 }, (_, i) => reward({ Title: NASTY + NASTY.slice(0, 25), nonSalePrice: 99999, _count: { RewardItem: i < 40 ? 1 : 0 } }));
   const message = buildStoreMessage(many, user);
   const embed = check(message.embeds[0]);
   assert.equal(embed.fields!.length, 25);

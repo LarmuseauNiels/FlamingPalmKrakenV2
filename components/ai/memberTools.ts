@@ -23,14 +23,14 @@ export async function getEventsString(timezone: string | null): Promise<string> 
 export async function getStoreString(): Promise<string> {
   let rewards = await global.client.prisma.reward.findMany({
     include: {
-      RewardItem: { where: { RedeemedBy: "" }, select: { RewardItemID: true } },
+      _count: { select: { RewardItem: { where: { RedeemedBy: "" } } } },
     },
     orderBy: { Price: "asc" },
   });
   let string = "";
   rewards.forEach((reward) => {
     if (reward.visible) {
-      let stock = reward.RewardItem.length;
+      let stock = reward._count.RewardItem;
       if (stock === 0) string += `Reward: ${reward.Title} - Out of stock \n`;
       else {
         string += `Reward: ${reward.Title} - Price: ${reward.Price} palm trees \n`;

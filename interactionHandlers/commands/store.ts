@@ -21,13 +21,13 @@ import {
 // Keep field slots free for the overflow notice and the sold-out list.
 const MAX_REWARD_FIELDS = LIMITS.fields - 2;
 
-type StoreReward = Pick<Reward, "Title" | "Price" | "nonSalePrice" | "visible"> & { RewardItem: unknown[] };
+type StoreReward = Pick<Reward, "Title" | "Price" | "nonSalePrice" | "visible"> & { _count: { RewardItem: number } };
 
-/** The /store message. `RewardItem` holds only the copies still available. */
+/** The /store message. `_count.RewardItem` counts only the copies still available. */
 export function buildStoreMessage(rewards: StoreReward[], user: Parameters<typeof userAuthor>[0]) {
   const visible = rewards.filter((reward) => reward.visible);
-  const inStock = visible.filter((reward) => reward.RewardItem.length > 0);
-  const soldOut = visible.filter((reward) => reward.RewardItem.length === 0);
+  const inStock = visible.filter((reward) => reward._count.RewardItem > 0);
+  const soldOut = visible.filter((reward) => reward._count.RewardItem === 0);
   const shown = inStock.slice(0, MAX_REWARD_FIELDS);
 
   const embed = baseEmbed("brand", "FlamingPalm Store")
@@ -47,7 +47,7 @@ export function buildStoreMessage(rewards: StoreReward[], user: Parameters<typeo
     const price = `**${palmPoints(reward.Price)}**${onSale ? ` ~~${reward.nonSalePrice!.toLocaleString("en-US")}~~` : ""}`;
     embed.addFields({
       name: safeText(reward.Title, 120) || "Untitled reward",
-      value: `${price}\n${reward.RewardItem.length} in stock${onSale ? " · 🏷️ Sale" : ""}`,
+      value: `${price}\n${reward._count.RewardItem} in stock${onSale ? " · 🏷️ Sale" : ""}`,
       inline: true,
     });
   }
@@ -96,7 +96,7 @@ export default class StoreHandler implements IHandler {
   async execute(interaction: CommandInteraction) {
     const rewards = await global.client.prisma.reward.findMany({
       include: {
-        RewardItem: { where: { RedeemedBy: "" }, select: { RewardItemID: true } },
+        _count: { select: { RewardItem: { where: { RedeemedBy: "" } } } },
       },
       orderBy: { Price: "asc" },
     });

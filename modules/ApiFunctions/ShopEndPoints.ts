@@ -56,10 +56,7 @@ export function shopEndPoints(app: Express) {
           Price: true,
           imageurl: true,
           nonSalePrice: true,
-          RewardItem: {
-            where: { RedeemedBy: "" },
-            select: { RewardItemID: true },
-          },
+          _count: { select: { RewardItem: { where: { RedeemedBy: "" } } } },
         },
       });
 
@@ -69,7 +66,7 @@ export function shopEndPoints(app: Express) {
         description: item.Description,
         price: item.Price,
         image: item.imageurl,
-        stock: item.RewardItem.length,
+        stock: item._count.RewardItem,
         nonSalePrice: item.nonSalePrice,
       }));
 

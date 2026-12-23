@@ -12,7 +12,7 @@ function toShopItemDto(reward: any) {
     description: reward.Description,
     price: reward.Price,
     image: reward.imageurl,
-    stock: reward.RewardItem.length,
+    stock: reward._count.RewardItem,
     nonSalePrice: reward.nonSalePrice,
     visible: reward.visible,
   };
@@ -80,10 +80,7 @@ export function adminEndPoints(app: Express) {
           imageurl: true,
           nonSalePrice: true,
           visible: true,
-          RewardItem: {
-            where: { RedeemedBy: "" },
-            select: { RewardItemID: true },
-          },
+          _count: { select: { RewardItem: { where: { RedeemedBy: "" } } } },
         },
       });
 
@@ -116,17 +113,19 @@ export function adminEndPoints(app: Express) {
 
       // Create empty RewardItem placeholders to represent stock
       const stockCount = stock ?? 0;
+      let created = 0;
       if (stockCount > 0) {
-        await global.client.prisma.rewardItem.createMany({
+        const result = await global.client.prisma.rewardItem.createMany({
           data: Array.from({ length: stockCount }, () => ({
             RewardID: reward.RewardID,
             RedemptionText: "",
             RedeemedBy: "",
           })),
         });
+        created = result.count;
       }
 
-      res.status(201).send(jsonify(toShopItemDto({ ...reward, RewardItem: Array(stockCount) })));
+      res.status(201).send(jsonify(toShopItemDto({ ...reward, _count: { RewardItem: created } })));
     } catch (err) {
       log.error("Failed to create shop item:", err);
       res.status(500).send("Failed to create shop item");
@@ -151,10 +150,7 @@ export function adminEndPoints(app: Express) {
         where: { RewardID: rewardId },
         data: updateData,
         include: {
-          RewardItem: {
-            where: { RedeemedBy: "" },
-            select: { RewardItemID: true },
-          },
+          _count: { select: { RewardItem: { where: { RedeemedBy: "" } } } },
         },
       });
 
@@ -179,7 +175,7 @@ export function adminEndPoints(app: Express) {
       // Verify the reward exists
       const reward = await global.client.prisma.reward.findUnique({
         where: { RewardID: rewardId },
-        include: { RewardItem: { where: { RedeemedBy: "" }, select: { RewardItemID: true } } },
+        select: { RewardID: true },
       });
 
       if (!reward) {
@@ -197,7 +193,7 @@ export function adminEndPoints(app: Express) {
       // Re-fetch updated stock count
       const updated = await global.client.prisma.reward.findUnique({
         where: { RewardID: rewardId },
-        include: { RewardItem: { where: { RedeemedBy: "" }, select: { RewardItemID: true } } },
+        include: { _count: { select: { RewardItem: { where: { RedeemedBy: "" } } } } },
       });
 
       res.status(201).send(jsonify(toShopItemDto(updated)));
