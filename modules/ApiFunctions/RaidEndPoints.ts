@@ -1,6 +1,7 @@
 import type { Express } from "express";
 import { authenticateAdmin, jsonify, authUser } from "./Helpers";
 import { createLogger } from "../../utils/logger";
+import { ADMIN_MAX_MIN_PLAYERS, minPlayersProblem, titleProblem } from "../RaidModule";
 import { RaidScheduler } from "../RaidScheduler";
 
 const log = createLogger("RaidEndPoints");
@@ -48,6 +49,8 @@ export function raidEndPoints(app: Express) {
       if (!title || minPlayers == null) {
         return res.status(400).send("Missing required fields: title, minPlayers");
       }
+      const problem = titleProblem(title) ?? minPlayersProblem(Number(minPlayers), ADMIN_MAX_MIN_PLAYERS);
+      if (problem) return res.status(400).send(problem);
 
       const user = authUser(req);
       const creatorId: string = user?.id ?? "admin";
@@ -55,7 +58,7 @@ export function raidEndPoints(app: Express) {
       const raid = await global.client.prisma.raids.create({
         data: {
           Title: title,
-          MinPlayers: parseInt(minPlayers, 10),
+          MinPlayers: Number(minPlayers),
           Creator: creatorId,
           CreationTime: new Date(),
           Status: 1,
@@ -79,10 +82,17 @@ export function raidEndPoints(app: Express) {
       const raidId = parseInt(req.params.id, 10);
       const { title, minPlayers, status } = req.body;
 
+      const problem =
+        (title !== undefined ? titleProblem(title) : null) ??
+        (minPlayers !== undefined ? minPlayersProblem(Number(minPlayers), ADMIN_MAX_MIN_PLAYERS) : null) ??
+        // 0 is the website's "closed", 5 an old custom raid.
+        (status !== undefined && !/^[0-5]$/.test(String(status)) ? "Invalid status" : null);
+      if (problem) return res.status(400).send(problem);
+
       const updateData: any = {};
       if (title !== undefined) updateData.Title = title;
-      if (minPlayers !== undefined) updateData.MinPlayers = parseInt(minPlayers, 10);
-      if (status !== undefined) updateData.Status = parseInt(status, 10);
+      if (minPlayers !== undefined) updateData.MinPlayers = Number(minPlayers);
+      if (status !== undefined) updateData.Status = Number(status);
       // An admin edit (e.g. reopening an expired raid) counts as activity, so
       // the raid gets a fresh RAID_EXPIRY_DAYS instead of re-expiring at once.
       updateData.LastActivity = new Date();

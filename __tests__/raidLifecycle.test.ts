@@ -247,7 +247,7 @@ test("a slot another raid already has is skipped for the next one that works", a
   assert.deepEqual(w.options(7).map((o) => o.IsSelected), [false, true]);
 });
 
-test("a closed raid's old booking doesn't block its time for others", { todo: "RaidScheduler.scheduleRaid ignores the other raid's status" }, async () => {
+test("a closed raid's old booking doesn't block its time for others", async () => {
   const w = raidWorld([
     { id: 1, status: 4, players: ["m8"], options: [{ id: 10, at: inHours(5), selected: true }] },
     { ...DEAL, options: [{ id: 1, at: inHours(5), votes: ["m1", "m2"] }] },
@@ -285,6 +285,32 @@ test("a raid is cancelled only once every suggested time has passed", async () =
   assert.deepEqual([1, 2, 3].map((id) => w.raid(id)!.Status), [2, 4, 2]);
   assert.equal(w.dmsTo("m1").length, 1);
   assert.match(w.dmsTo("m1")[0], /No time found/);
+});
+
+test("two checks cancelling a raid at once tell its players once", async () => {
+  const w = raidWorld([{ ...DEAL, options: [{ id: 1, at: inHours(-1) }] }]);
+  await Promise.all([RaidScheduler.checkSchedules(), RaidScheduler.recheckRaid(7), RaidScheduler.recheckRaid(7)]);
+  await settle();
+  assert.equal(w.raid()!.Status, 4);
+  for (const id of DEAL.players) assert.equal(w.dmsTo(id).length, 1, id);
+});
+
+test("a raid booked in the meantime isn't cancelled", async () => {
+  const w = raidWorld([{ ...DEAL, options: [{ id: 1, at: inHours(-1) }] }]);
+  w.db.before("raids.updateMany", () => void (w.raid()!.Status = 3));
+  await RaidScheduler.recheckRaid(7);
+  await settle();
+  assert.equal(w.raid()!.Status, 3);
+  assert.equal(w.dmsTo("m1").length, 0);
+});
+
+test("someone who left meanwhile can't vote or be counted in on a time they suggest", async () => {
+  const w = raidWorld([{ ...DEAL, options: [{ id: 1, at: inHours(5), votes: ["m1"] }] }]);
+  assert.equal(await RaidScheduler.setAvailability(7, "m4", 1, true), false);
+  assert.deepEqual([w.votes(1), w.raid()!.Status], [["m1"], 2]);
+  w.db.before("raidSchedulingOption.create", () => void w.db.tables.RaidAttendees.splice(1, 1));
+  await refuses(RaidScheduler.suggestTime(7, "m2", inHours(9)), /not signed up/);
+  assert.equal(w.db.tables.RaidAvailability.length, 1);
 });
 
 // --- expiry, closing, resending -----------------------------------------------
@@ -341,7 +367,7 @@ test("resending gives the member their voting message again", async () => {
   assert.equal(await RaidScheduler.resendRaid(99, w.client.users.cache.get("m1")), "Raid not found");
 });
 
-test("resending to someone with closed DMs doesn't claim success", { todo: "RaidScheduler.resendRaid answers before the DM is sent" }, async () => {
+test("resending to someone with closed DMs doesn't claim success", async () => {
   const w = raidWorld([{ ...DEAL }]);
   w.closedDms.add("m1");
   assert.notEqual(await RaidScheduler.resendRaid(7, w.client.users.cache.get("m1")), "success");

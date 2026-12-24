@@ -18,11 +18,12 @@ import { AchievementsModule } from "../modules/AchievementsModule";
 import { AiConversationStore } from "../components/AiConversationStore";
 import AiConfirmHandler from "../interactionHandlers/buttons/aiConfirm";
 import { RaidModule } from "../modules/RaidModule";
-import { RaidScheduler } from "../modules/RaidScheduler";
+import { RaidRuleError, RaidScheduler } from "../modules/RaidScheduler";
 import { RaidInvites } from "../modules/RaidInvites";
 import { runStatsRetention } from "../modules/StatsRetention";
 import { lastSeenInVoice, voiceActivityThisYear, voiceHoursByDay } from "../modules/VoiceActivity";
 import GuildMemberAdd from "../events/guildMemberAdd";
+import { setRaidAvailabilityString } from "../components/ai/raidTools";
 import RaidVoteHandler from "../interactionHandlers/selects/raidVote";
 
 test("the database suite refuses anything that could be a real database", () => {
@@ -253,7 +254,7 @@ describe("against a real database", { skip: url ? false : "TEST_DATABASE_URL is 
     }
   });
 
-  test("voting on the raid board while leaving never leaves a vote behind", { todo: "RaidScheduler.setAvailability saves without the attendee lock that raidVote takes" }, async () => {
+  test("voting on the raid board while leaving never leaves a vote behind", async () => {
     const raid = await makeRaid(2, ["m2", "m3"], [{ at: inDays(1) }]);
     let orphans = 0;
     for (let round = 0; round < 40; round++) {
@@ -266,6 +267,46 @@ describe("against a real database", { skip: url ? false : "TEST_DATABASE_URL is 
       orphans += (await prisma.raidAvailability.deleteMany({ where: { MemberId: "m1" } })).count;
     }
     assert.equal(orphans, 0);
+  });
+
+  test("the assistant's vote and a suggested time never outlive a leave either", async () => {
+    const raid = await makeRaid(2, ["m2", "m3"], [{ at: inDays(1) }]);
+    const at = inDays(4);
+    const writes = [
+      () => setRaidAvailabilityString({ raidId: raid.id, available: ["A"] }, { authorId: "m1" } as any),
+      () => RaidScheduler.suggestTime(raid.id, "m1", at).catch((err) => assert.ok(err instanceof RaidRuleError, err)),
+    ];
+    for (let round = 0; round < 40; round++) {
+      await prisma.raidAttendees.create({ data: { RaidId: raid.id, MemberId: "m1" } });
+      await Promise.all([
+        writes[round % 2](),
+        new Promise((resolve) => setTimeout(resolve, round % 10)).then(() => RaidModule.leaveRaid(raid.id, "m1")),
+      ]);
+      assert.equal(await prisma.raidAvailability.count({ where: { MemberId: "m1" } }), 0);
+    }
+  });
+
+  test("everyone voting at the same moment is saved, without deadlocks", async () => {
+    const raid = await makeRaid(2, MEMBERS, [1, 2, 3].map((d) => ({ at: inDays(d) })), 7);
+    for (let round = 0; round < 20; round++) {
+      const picks = round % 2 ? raid.options.slice(1) : raid.options.slice(0, 2);
+      for (const answer of await Promise.all(MEMBERS.map((id) => vote(raid.id, id, picks)))) assert.match(answer, /has been updated/);
+      assert.equal(await prisma.raidAvailability.count(), 2 * MEMBERS.length);
+    }
+  });
+
+  test("a board toggle and a voting-menu answer at the same moment both succeed", async () => {
+    const raid = await makeRaid(2, MEMBERS, [{ at: inDays(1) }, { at: inDays(2) }], 7);
+    for (let round = 0; round < 40; round++) {
+      const results = await Promise.all([
+        RaidScheduler.setAvailability(raid.id, "m1", raid.options[0], true),
+        RaidScheduler.setAvailability(raid.id, "m1", raid.options[0], true),
+        vote(raid.id, "m1", raid.options),
+      ]);
+      assert.deepEqual(results.slice(0, 2), [true, true]);
+      assert.match(results[2] as string, /has been updated/);
+      await prisma.raidAvailability.deleteMany();
+    }
   });
 
   test("deleting a raid while people vote and leave removes all of it", async () => {

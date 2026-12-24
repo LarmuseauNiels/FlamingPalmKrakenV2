@@ -155,12 +155,17 @@ test("admins list, create and edit raids", async () => {
   assert.equal((await api.post("/admin/raids", admin(), { title: "x" })).status, 400);
 });
 
-test("a bad player count or an overlong title is the caller's mistake (400)", { todo: "RaidEndPoints passes them on to the database and answers 500" }, async () => {
+test("a bad player count or an overlong title is the caller's mistake (400)", async () => {
   const w = raidWorld([{ id: 1, players: ["m1"] }]);
   w.db.add("Members", { ID: ADMIN_ID });
   assert.equal((await api.post("/admin/raids", admin(), { title: "x", minPlayers: "many" })).status, 400);
   assert.equal((await api.post("/admin/raids", admin(), { title: "x".repeat(101), minPlayers: 4 })).status, 400);
   assert.equal((await api.put("/admin/raids/1", admin(), { minPlayers: "many" })).status, 400);
+  for (const body of [{ title: "x".repeat(101) }, { title: " " }, { minPlayers: 0 }, { minPlayers: 101 }, { status: "open" }, { status: 300 }]) {
+    assert.equal((await api.put("/admin/raids/1", admin(), body)).status, 400, JSON.stringify(body));
+  }
+  assert.equal(w.db.tables.Raids.length, 1);
+  assert.equal((await api.put("/admin/raids/1", admin(), { title: "x".repeat(100), minPlayers: 100, status: 0 })).status, 200, "what the admin page sends");
 });
 
 test("deleting a raid removes its players, times, votes and invites, and nothing else", async () => {

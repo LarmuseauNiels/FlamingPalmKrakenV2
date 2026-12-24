@@ -25,27 +25,26 @@ async function saveVote(raidId: number, memberId: string, selectedOptionIds: num
   const optionIds = raidOptions.map((o) => o.ID);
   const validOptionIds = optionIds.filter((id) => selectedOptionIds.includes(id));
 
-  return global.client.prisma.$transaction(async (tx) => {
-    // Locking the sign-up row makes overlapping submissions by one member take
-    // turns, so the result is one whole selection and never a mix of two. It
-    // also stops the member leaving the raid halfway through.
-    const attending = await tx.$queryRaw<unknown[]>`
-      SELECT MemberId FROM RaidAttendees WHERE RaidId = ${raidId} AND MemberId = ${memberId} FOR UPDATE`;
-    if (attending.length === 0) return "notAttending";
-    if (selectedOptionIds.length > 0 && validOptionIds.length === 0) return "staleOptions";
+  const stale = selectedOptionIds.length > 0 && validOptionIds.length === 0;
+  const attending = await RaidScheduler.changeVotes(
+    raidId,
+    memberId,
+    stale ? {} : { remove: optionIds, add: validOptionIds }
+  );
+  if (!attending) return "notAttending";
+  return stale ? "staleOptions" : "saved";
+}
 
-    await tx.raidAvailability.deleteMany({
-      where: { MemberId: memberId, SchedulingOptionId: { in: optionIds } },
-    });
-    if (validOptionIds.length > 0) {
-      await tx.raidAvailability.createMany({
-        data: validOptionIds.map((optionId) => ({ MemberId: memberId, SchedulingOptionId: optionId })),
-        // The raid board can add the same vote without taking the lock above.
-        skipDuplicates: true,
-      });
-    }
-    return "saved";
-  });
+/**
+ * The vote is saved by now, so a failure here is ours to log, not the member's
+ * to retry. RaidScheduler.checkSchedules also re-checks later.
+ */
+async function recheckAfterVote(raidId: number) {
+  try {
+    await RaidScheduler.recheckRaid(raidId);
+  } catch (error) {
+    log.error(`Failed to re-check raid ${raidId} after a vote:`, error);
+  }
 }
 
 export default class RaidVoteHandler implements IHandler {
@@ -75,16 +74,14 @@ export default class RaidVoteHandler implements IHandler {
     }
     // Before replying, so a failed reply can't lose it. touchRaid never throws.
     if (result === "saved") await RaidModule.touchRaid(raidId);
-    await interaction.editReply({ content: VOTE_REPLIES[result] });
+    try {
+      await interaction.editReply({ content: VOTE_REPLIES[result] });
+    } finally {
+      // Also when the reply failed: this may be the vote that settles the time.
+      if (result === "saved") await recheckAfterVote(raidId);
+    }
     if (result !== "saved") return;
 
-    // The vote is saved and confirmed, so a failure here is ours to log, not
-    // the member's to retry. RaidScheduler.checkSchedules also re-checks later.
-    try {
-      await RaidScheduler.recheckRaid(raidId);
-    } catch (error) {
-      log.error(`Failed to re-check raid ${raidId} after a vote:`, error);
-    }
     await offerTimezoneOnce(interaction);
   }
 }

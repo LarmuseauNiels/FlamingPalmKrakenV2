@@ -196,6 +196,8 @@ Resend the scheduling DM to a specific user for a raid that is currently in the 
 | `raid` | Yes | The numeric raid ID. |
 | `user` | Yes | The Discord user to resend the message to. |
 
+The reply is `success` once the DM has arrived, or says why it couldn't be sent.
+
 ### Closing a raid from the raid board
 
 Admins (`ADMIN_IDS`) see a red **Close raid** button on every raid in the

@@ -348,20 +348,10 @@ export async function setRaidAvailabilityString(rawArgs: string | object, ctx: T
   }
 
   try {
-    for (const letter of available) {
-      // Every letter was checked against byLetter above (unknown → early return).
-      const optionId = byLetter.get(letter)!.ID;
-      await globalThis.client.prisma.raidAvailability.upsert({
-        where: { SchedulingOptionId_MemberId: { SchedulingOptionId: optionId, MemberId: ctx.authorId } },
-        create: { SchedulingOptionId: optionId, MemberId: ctx.authorId },
-        update: {},
-      });
-    }
-    if (unavailable.length > 0) {
-      await globalThis.client.prisma.raidAvailability.deleteMany({
-        where: { MemberId: ctx.authorId, SchedulingOptionId: { in: unavailable.map((l) => byLetter.get(l)!.ID) } },
-      });
-    }
+    // Every letter was checked against byLetter above (unknown → early return).
+    const ids = (letters: string[]) => letters.map((l) => byLetter.get(l)!.ID);
+    const saved = await RaidScheduler.changeVotes(raidId, ctx.authorId, { remove: ids(unavailable), add: ids(available) });
+    if (!saved) return "The vote was not saved: the member is no longer signed up for this raid.";
     await RaidModule.touchRaid(raidId);
     await RaidScheduler.recheckRaid(raidId);
   } catch (err) {

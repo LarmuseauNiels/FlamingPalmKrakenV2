@@ -182,18 +182,9 @@ export abstract class RaidScheduler {
 
     const option = await this.AddSingleSchedulingOptionToRaid(raidId, timestamp);
 
-    // upsert keeps it idempotent if the option already existed and they'd
-    // already voted (composite PK SchedulingOptionId + MemberId).
-    await global.client.prisma.raidAvailability.upsert({
-      where: {
-        SchedulingOptionId_MemberId: {
-          SchedulingOptionId: option.ID,
-          MemberId: memberId,
-        },
-      },
-      create: { SchedulingOptionId: option.ID, MemberId: memberId },
-      update: {},
-    });
+    if (!(await this.changeVotes(raidId, memberId, { add: [option.ID] }))) {
+      throw new RaidRuleError("You're not signed up for this raid anymore.");
+    }
     await RaidModule.touchRaid(raidId);
 
     if (!exists) {
@@ -214,28 +205,58 @@ export abstract class RaidScheduler {
     return option;
   }
 
-  /** Marks one member available (or not) for one option, then re-checks consensus. */
+  /**
+   * The one way to write votes: removes, then adds, a member's votes on options
+   * of this raid. Returns false, changing nothing, when they aren't signed up.
+   *
+   * Locking the sign-up row makes overlapping votes by one member take turns,
+   * so the result is never a mix of two, and stops the member leaving halfway,
+   * which would leave their vote behind. Always lock that row before the votes,
+   * as RaidModule.leaveRaid() and the raid delete do: the opposite order could
+   * deadlock with them.
+   */
+  static async changeVotes(
+    raidId: number,
+    memberId: string,
+    { remove = [], add = [] }: { remove?: number[]; add?: number[] }
+  ): Promise<boolean> {
+    // Read committed: the default level also locks the gaps next to deleted
+    // votes, so members voting at the same moment would deadlock on each other's.
+    return global.client.prisma.$transaction(async (tx) => {
+      const attending = await tx.$queryRaw<unknown[]>`
+        SELECT MemberId FROM RaidAttendees WHERE RaidId = ${raidId} AND MemberId = ${memberId} FOR UPDATE`;
+      if (attending.length === 0) return false;
+      if (remove.length > 0) {
+        await tx.raidAvailability.deleteMany({
+          where: { MemberId: memberId, SchedulingOptionId: { in: remove } },
+        });
+      }
+      if (add.length > 0) {
+        await tx.raidAvailability.createMany({
+          data: add.map((optionId) => ({ MemberId: memberId, SchedulingOptionId: optionId })),
+          // Already voted for it: keep that vote.
+          skipDuplicates: true,
+        });
+      }
+      return true;
+    }, { isolationLevel: "ReadCommitted" });
+  }
+
+  /**
+   * Marks one member available (or not) for one option, then re-checks consensus.
+   * Returns false when they aren't signed up (anymore).
+   */
   static async setAvailability(
     raidId: number,
     memberId: string,
     optionId: number,
     available: boolean
-  ) {
-    if (available) {
-      await global.client.prisma.raidAvailability.upsert({
-        where: {
-          SchedulingOptionId_MemberId: { SchedulingOptionId: optionId, MemberId: memberId },
-        },
-        create: { SchedulingOptionId: optionId, MemberId: memberId },
-        update: {},
-      });
-    } else {
-      await global.client.prisma.raidAvailability.deleteMany({
-        where: { SchedulingOptionId: optionId, MemberId: memberId },
-      });
-    }
+  ): Promise<boolean> {
+    const saved = await this.changeVotes(raidId, memberId, available ? { add: [optionId] } : { remove: [optionId] });
+    if (!saved) return false;
     await RaidModule.touchRaid(raidId);
     await this.recheckRaid(raidId);
+    return true;
   }
 
   /** Runs the consensus check for one raid right away, if it is still scheduling. */
@@ -367,6 +388,7 @@ export abstract class RaidScheduler {
     }
   }
 
+  /** Resends one member's voting DM. Returns "success", or why it didn't arrive. */
   static async resendRaid(raidID: number, user: User) {
     let raid = await this.getRaid(raidID);
     if (raid == null) {
@@ -374,12 +396,13 @@ export abstract class RaidScheduler {
       return "Raid not found";
     }
 
-    user
-      .send(await this.buildSchedulingDM(raid, user.id))
-      .catch((err: any) => {
-        log.error("Failed to resend scheduling message:", err);
-        return err.toString();
-      });
+    const dm = await this.buildSchedulingDM(raid, user.id);
+    try {
+      await user.send(dm);
+    } catch (err) {
+      log.error("Failed to resend scheduling message:", err);
+      return `Couldn't send the DM: ${err}`;
+    }
     return "success";
   }
 
@@ -423,6 +446,8 @@ export abstract class RaidScheduler {
             where: {
               Timestamp: key.Timestamp,
               IsSelected: true,
+              // A cancelled or reopened raid keeps its selected option, but no longer takes the slot.
+              Raids: { Status: 3 },
             },
           });
         if (existingRaid == null) {
@@ -741,6 +766,14 @@ export abstract class RaidScheduler {
       RaidSchedulingOption: RaidSchedulingOption[];
     }
   ) {
+    // Claimed with a conditional update: overlapping checks can both get here,
+    // and only one of them may send everyone the DMs.
+    const claimed = await global.client.prisma.raids.updateMany({
+      where: { ID: raid.ID, Status: 2 },
+      data: { Status: 4 },
+    });
+    if (claimed.count === 0) return;
+
     const embed = RaidEmbeds.buildClosedMessage(
       "No time found",
       raid,
@@ -765,10 +798,6 @@ export abstract class RaidScheduler {
             err
           )
         );
-    });
-    await global.client.prisma.raids.update({
-      where: { ID: raid.ID },
-      data: { Status: 4 },
     });
     this.removeFromGoogleCalendar(raid.ID);
     global.client.log("Raid " + raid.ID + " failed scheduling: " + raid.Title);

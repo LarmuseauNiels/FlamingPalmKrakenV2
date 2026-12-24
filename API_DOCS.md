@@ -193,7 +193,7 @@ recent point history, and upcoming raids they can join.
 }
 ```
 
-Raids are filtered to `Status = 1` (active), limited to the 5 most recently
+Raids are filtered to `Status = 1` (open), limited to the 5 most recently
 created, newest first. Point history is the 5 most recent entries for the current
 user; the bot itself adds none (see [PointHistory](#pointhistory)).
 
@@ -381,7 +381,9 @@ raided with most first.
 
 `remaining` is how many invites the caller can still send in the current 24 hours (25 a day).
 
-- **Errors:** `409` — raid not found or no longer taking players, or the caller isn't signed up (plain-text reason)
+- **Errors:**
+  - `400 Invalid raid ID`
+  - `409` — raid not found or no longer taking players, or the caller isn't signed up (plain-text reason)
 
 #### `POST /members/raids/:id/invites`
 
@@ -392,7 +394,7 @@ their DMs are closed. Same rules as `/raid-invite`: one invite per member per ra
 - **Body:** `{ "memberIds": ["123456789012345678"] }` (1 to 10)
 - **Response:** `{ "sent": ["123456789012345678"], "message": "Invited Ava. Already signed up: Bram." }`
 - **Errors:**
-  - `400` — `memberIds` missing, empty, too long or malformed
+  - `400` — invalid raid ID, or `memberIds` missing, empty, too long or malformed
   - `409` — as for `GET`, or the caller's previous invites are still being sent
 
 #### `POST /members/raids/:id/invites/decline`
@@ -401,7 +403,7 @@ Turns down the caller's own invite; only the inviter is told.
 
 - **Auth:** Required
 - **Response:** `204`
-- **Errors:** `404` — no invite for this raid; `409` — caller already joined
+- **Errors:** `400 Invalid raid ID`; `404` — no invite for this raid; `409` — caller already joined
 
 #### `POST /members/raids/:id/close`
 
@@ -415,6 +417,7 @@ raid's Google Calendar event, if any, is removed in the background.
 - **Body:** none
 - **Response:** `204 No Content`
 - **Errors:**
+  - `400 Invalid raid ID`
   - `403` — caller isn't an admin
   - `404` — raid not found
   - `409` — raid is already scheduled, cancelled or expired
@@ -730,7 +733,7 @@ Base prefix: `/admin/`
 | `GET` | `/admin/raids` | Admin | List all raids with attendee counts |
 | `POST` | `/admin/raids` | Admin | Create a new raid |
 | `PUT` | `/admin/raids/:id` | Admin | Update an existing raid |
-| `DELETE` | `/admin/raids/:id` | Admin | Delete a raid and all its attendees/scheduling data |
+| `DELETE` | `/admin/raids/:id` | Admin | Delete a raid and all its attendees, invites and scheduling data |
 
 ---
 
@@ -1068,7 +1071,7 @@ Returns all raids ordered by creation time descending, including attendee count 
 | `title` | Raid display name |
 | `minPlayers` | Minimum player target |
 | `creationTime` | When the raid was created |
-| `status` | `1` = active/open; `0` = inactive/closed |
+| `status` | `1` = open, `2` = scheduling (picking a time), `3` = scheduled, `4` = closed, cancelled or expired. The bot never sets anything else; `0` (sent by the website's admin page to close a raid) and `5` (old custom raids) count as closed |
 | `lastActivity` | Last sign-up, leave, vote, time suggestion or admin edit. Open/Scheduling raids idle for `RAID_EXPIRY_DAYS` (default 21) are moved to status `4` |
 | `creatorId` | Discord snowflake ID of the creator |
 | `creatorName` | Display name of the creator (falls back to `creatorId` if not found) |
@@ -1092,12 +1095,13 @@ Creates a new raid. The authenticated admin becomes the creator.
 
 | Field | Required | Description |
 |-------|----------|-------------|
-| `title` | Yes | Raid display name |
-| `minPlayers` | Yes | Minimum player target |
+| `title` | Yes | Raid display name, up to 100 characters |
+| `minPlayers` | Yes | Minimum player target, a whole number from 1 to 100 |
 
 - **Response (201):** The created `AdminRaid` (same shape as `GET /admin/raids`)
 - **Error responses:**
   - `400 Missing required fields: title, minPlayers`
+  - `400` — title or `minPlayers` outside the limits above (plain-text reason)
 
 ---
 
@@ -1113,9 +1117,12 @@ Updates one or more fields on an existing raid. All body fields are optional.
 {
   "title": "Updated Raid Title",
   "minPlayers": 8,
-  "status": 0
+  "status": 4
 }
 ```
+
+`title` and `minPlayers` have the same limits as for `POST`; `status` is a value
+from `GET /admin/raids`. Setting it only changes the raid: nobody gets a DM.
 
 Any update also resets `lastActivity` to now, so reopening an expired raid
 (`"status": 1`) gives it a fresh `RAID_EXPIRY_DAYS` before it can expire again.
@@ -1127,6 +1134,7 @@ are only logged.
 
 - **Response:** The updated `AdminRaid`
 - **Error responses:**
+  - `400` — a field outside its limits (plain-text reason)
   - `404 Raid not found`
 
 ---
@@ -1134,7 +1142,7 @@ are only logged.
 #### `DELETE /admin/raids/:id`
 
 Permanently deletes a raid and cascades the delete to all related data:
-`RaidAvailability` → `RaidSchedulingOption` → `RaidAttendees` → `Raids`.
+`RaidAttendees` → `RaidAvailability` → `RaidSchedulingOption` → `RaidInvites` → `Raids`.
 All deletes happen in a single transaction. Afterwards the raid's Google
 Calendar event, if any, is removed in the background.
 
@@ -1433,7 +1441,7 @@ A community raid / event.
 | `MinPlayers` | `Int?` | Minimum attendance target (default `4`) |
 | `Creator` | `String` | FK → `Members.ID` |
 | `CreationTime` | `DateTime?` | Creation timestamp |
-| `Status` | `Int?` | `1` = active / open; other values = closed/archived |
+| `Status` | `Int?` | `1` = open, `2` = scheduling, `3` = scheduled, `4` = closed, cancelled or expired |
 | `ReminderSent` | `Boolean` | Set once the "starts soon" DM went out |
 | `LastActivity` | `DateTime` | Last sign-up, leave, vote or time suggestion; drives expiry after `RAID_EXPIRY_DAYS` |
 

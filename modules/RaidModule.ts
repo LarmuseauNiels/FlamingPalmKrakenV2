@@ -27,6 +27,26 @@ export function joinOutcome(status: number | null, attending: boolean, invited: 
   return "closed";
 }
 
+/** Raids.Title is VARCHAR(100). */
+const MAX_TITLE_LENGTH = 100;
+/** The raid board's limit; the admin page allows more. */
+const MAX_MIN_PLAYERS = 50;
+export const ADMIN_MAX_MIN_PLAYERS = 100;
+
+/** What is wrong with a raid title from the web API, or null when it's fine. */
+export function titleProblem(title: unknown): string | null {
+  return typeof title === "string" && title.trim() && title.length <= MAX_TITLE_LENGTH
+    ? null
+    : `Give the raid a name of up to ${MAX_TITLE_LENGTH} characters`;
+}
+
+/** What is wrong with a player minimum from the web API, or null when it's fine. */
+export function minPlayersProblem(minPlayers: number, max = MAX_MIN_PLAYERS): string | null {
+  return Number.isInteger(minPlayers) && minPlayers >= 1 && minPlayers <= max
+    ? null
+    : `Minimum players must be between 1 and ${max}`;
+}
+
 /**
  * RaidModule handles raid attendance and builds the public-facing raid list UI.
  * Scheduling lifecycle lives in RaidScheduler; embed construction in RaidEmbeds.
@@ -111,7 +131,7 @@ export abstract class RaidModule {
    * Returns false when they weren't signed up.
    */
   static async leaveRaid(raidId: number, memberId: string): Promise<boolean> {
-    // Sign-up row first, the same order as saveVote() in selects/raidVote.ts:
+    // Sign-up row first, the same order as RaidScheduler.changeVotes():
     // locking in opposite orders could deadlock a vote and a leave.
     const [removed] = await global.client.prisma.$transaction([
       global.client.prisma.raidAttendees.deleteMany({ where: { RaidId: raidId, MemberId: memberId } }),

@@ -209,6 +209,15 @@ test("'Vote here instead' is only for attendees of a raid that is picking a time
   for (const id of ["8", "99", "abc"]) assert.match((await press("m1", id)).shown(), /isn't picking a time/);
 });
 
+test("/raid-resend says whether the DM arrived", async () => {
+  const w = world([SCHEDULING]);
+  w.closedDms.add("m2");
+  const resend = async (user: string) =>
+    (await send("command", { user: "m1", commandName: "raid-resend", options: { raid: 7, user: w.client.users.cache.get(user) } })).shown();
+  assert.equal(await resend("m1"), "success");
+  assert.match(await resend("m2"), /Couldn't send the DM/);
+});
+
 test("raid invites: only the invited get in, from the server and from a DM", async () => {
   const w = world([{ players: ["m1"] }, { ...SCHEDULING, id: 8 }, { id: 9, status: 4 }]);
   w.db.add("RaidInvites", { RaidId: 8, MemberId: "m4", InvitedBy: "m1" });

@@ -143,6 +143,16 @@ test("a failed save keeps the earlier votes and reports the error", async () => 
   assert.ok(!calls.includes("db:recheck"));
 });
 
+test("a reply that fails still re-checks the raid, which this vote may have settled", async () => {
+  const interaction = fakeInteraction(["2"]);
+  interaction.editReply = async () => {
+    throw new Error("Unknown Webhook");
+  };
+  await assert.rejects(new RaidVoteHandler().execute(interaction as any), /Unknown Webhook/);
+  assert.deepEqual(votes, [99, 2]);
+  assert.ok(calls.includes("db:recheck"));
+});
+
 test("a failing re-check doesn't tell the member their saved vote failed", async () => {
   prisma.raids.findFirst = async () => {
     throw new Error("db down");

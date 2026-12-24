@@ -5,15 +5,13 @@ import {
   RaidRuleError,
   RaidScheduler,
 } from "../RaidScheduler";
-import { InviteStatus, RaidModule } from "../RaidModule";
+import { InviteStatus, minPlayersProblem, RaidModule, titleProblem } from "../RaidModule";
 import { describeInvites, MAX_INVITES_PER_SEND, RaidInvites } from "../RaidInvites";
 import { createLogger } from "../../utils/logger";
 
 const log = createLogger("RaidBoardEndPoints");
 
-/** Raids.Title is VARCHAR(100). */
-const MAX_TITLE_LENGTH = 100;
-const MAX_MIN_PLAYERS = 50;
+const NOT_ATTENDING = "Only members signed up for this raid can vote";
 
 /**
  * Member-facing raid endpoints behind the Activity's live scheduling board.
@@ -60,12 +58,8 @@ export function raidBoardEndPoints(app: Express) {
       const title = typeof req.body?.title === "string" ? req.body.title.trim() : "";
       const minPlayers = Number(req.body?.minPlayers);
 
-      if (!title || title.length > MAX_TITLE_LENGTH) {
-        return res.status(400).send(`Give the raid a name of up to ${MAX_TITLE_LENGTH} characters`);
-      }
-      if (!Number.isInteger(minPlayers) || minPlayers < 1 || minPlayers > MAX_MIN_PLAYERS) {
-        return res.status(400).send(`Minimum players must be between 1 and ${MAX_MIN_PLAYERS}`);
-      }
+      const problem = titleProblem(title) ?? minPlayersProblem(minPlayers);
+      if (problem) return res.status(400).send(problem);
 
       const raid = await RaidModule.CreateRaid(title, minPlayers, authUser(req).id);
       res.status(201).send(jsonify({ id: raid.ID }));
@@ -149,7 +143,9 @@ export function raidBoardEndPoints(app: Express) {
         });
         if (!option) return res.status(404).send("That time is not part of this raid");
 
-        await RaidScheduler.setAvailability(raidId, authUser(req).id, optionId, available);
+        const saved = await RaidScheduler.setAvailability(raidId, authUser(req).id, optionId, available);
+        // They left while this request was running.
+        if (!saved) return res.status(403).send(NOT_ATTENDING);
         res.status(204).send();
       } catch (err) {
         log.error("Failed to set raid availability:", err);
@@ -286,7 +282,7 @@ async function checkSchedulingAttendee(
   if (!raid) return { status: 404, message: "Raid not found" };
   if (raid.Status !== 2) return { status: 409, message: "This raid is not in scheduling" };
   if (raid.RaidAttendees.length === 0) {
-    return { status: 403, message: "Only members signed up for this raid can vote" };
+    return { status: 403, message: NOT_ATTENDING };
   }
   return null;
 }
