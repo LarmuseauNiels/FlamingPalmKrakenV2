@@ -160,14 +160,32 @@ test("a conversation can go on after a tool failed", async () => {
 
 // --- dates typed by members ----------------------------------------------------------
 
-test("a natural-language date becomes a time; nonsense and failures become null", async () => {
-  const parse = async (...turns: Turn[]) => assistant(turns).ai.parseDate("next friday 8pm", "Europe/Brussels");
-  assert.equal(await parse("2026-06-12T20:00:00+02:00"), "2026-06-12T20:00:00+02:00");
-  assert.equal(await parse("Sure! 2026-06-12T20:00:00+02:00."), "2026-06-12T20:00:00+02:00");
-  assert.equal(await parse("INVALID"), null);
-  assert.equal(await parse("no idea"), null);
-  assert.equal(await parse(apiError(503), "2026-06-12T20:00:00+02:00"), "2026-06-12T20:00:00+02:00");
-  assert.equal(await parse(apiError(503)), null);
+test("loose wording is rewritten as a plain phrase; nonsense and failures become null", async () => {
+  const rewrite = async (...turns: Turn[]) => assistant(turns).ai.rewriteDate("zondagavond om acht", "Europe/Brussels");
+  assert.equal(await rewrite("sunday 20:00"), "sunday 20:00");
+  assert.equal(await rewrite('"sunday 20:00".'), "sunday 20:00");
+  assert.equal(await rewrite("INVALID"), null);
+  assert.equal(await rewrite(apiError(503), "sunday 20:00"), "sunday 20:00");
+  assert.equal(await rewrite(apiError(503)), null);
+});
+
+test("a timestamp says which day it is, so a wrong one can be noticed", async () => {
+  const w = assistant([[["getTimestamp", { datetime: "sunday 8pm" }]], "Sunday it is"]);
+  await w.ask("give me a timestamp for sunday 8pm");
+  assert.match(w.toolReplies()[0], /^"sunday 8pm" is Sun 14 Jun 2026 20:00/);
+});
+
+test("a timestamp the model made up never reaches the member", async () => {
+  const fixed = assistant(["Sunday: <t:1798305600:F>", [["getTimestamp", { datetime: "sunday 8pm" }]], "Sunday: <t:1781467200:F>"]);
+  const { response, messages } = await fixed.ask("give me a timestamp for sunday 8pm");
+  assert.equal(response, "Sunday: <t:1781467200:F>");
+  assert.doesNotMatch(JSON.stringify(messages), /1798305600|no tool gave you/);
+
+  const stubborn = assistant(["Sunday: <t:1798305600:F>", "Sunday: <t:1798305600:F>"]);
+  assert.match((await stubborn.ask("timestamp for sunday 8pm")).response, /made up a time/);
+
+  const quoted = assistant(["That is <t:1700000000:R>"]);
+  assert.equal((await quoted.ask("what is <t:1700000000:F>?")).response, "That is <t:1700000000:R>");
 });
 
 // --- tools that need a Confirm button --------------------------------------------------

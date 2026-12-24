@@ -8,6 +8,7 @@ import { SYSTEM_PROMPT, TOOL_DEFINITIONS } from "./ai/toolDefinitions";
 import { TOOL_HANDLERS } from "./ai/toolRegistry";
 import { CONFIRMED_TOOLS, requestConfirmation } from "./ai/confirmation";
 import { getMemberTimezone } from "./ai/toolHelpers";
+import { buildRewriteMessages } from "./ai/timePrompt";
 
 const log = createLogger("OllamaAI");
 
@@ -21,6 +22,14 @@ const OLLAMA_REQUEST_TIMEOUT_MS = 60_000;
  * API call, so a model looping on calls must not fan out without limit.
  */
 const MAX_TOOL_CALLS_PER_ROUND = 8;
+
+const TIMESTAMP_TAG = /<t:(\d+)(?::[a-zA-Z])?>/g;
+
+/** Timestamp tags in a reply that no tool, member or earlier message gave: the model made up the time. */
+function inventedTags(reply: string, messages: any[]): string[] {
+  const known = JSON.stringify(messages);
+  return [...reply.matchAll(TIMESTAMP_TAG)].filter(([, unix]) => !known.includes(`<t:${unix}`)).map(([tag]) => tag);
+}
 
 /** Who is asking and what conversation they are continuing. */
 export interface AskContext {
@@ -50,45 +59,18 @@ export class OllamaAI {
       baseURL: process.env.OLLAMA_BASE_URL || "https://ollama.com/v1",
       apiKey: requiredEnv("OLLAMA_AI_KEY"),
       timeout: OLLAMA_REQUEST_TIMEOUT_MS,
-      // ask() and parseDate() run their own backoff; SDK retries on top of
+      // ask() and rewriteDate() run their own backoff; SDK retries on top of
       // those multiplied the attempts (and the wait) up to 3x.
       maxRetries: 0,
     });
   }
 
   /**
-   * Parses a natural-language date/time string into an ISO 8601 string using Ollama.
+   * Rewrites a loosely worded date/time as a plain phrase ("sunday 20:00") for
+   * TimeParser, which works out the date. Null when it isn't a date/time.
    */
-  public async parseDate(input: string, timezone: string): Promise<string | null> {
-    const now = new Date();
-    const nowIso = now.toISOString();
-
-    const systemPrompt =
-      `You are a precise date/time parser. Your sole task is to convert natural-language date/time expressions into ISO 8601 strings.\n\n` +
-      `Output rules:\n` +
-      `- Return ONLY a single ISO 8601 string in this exact format: YYYY-MM-DDTHH:mm:ss±HH:MM\n` +
-      `- Include the UTC offset that corresponds to the user's timezone, accounting for DST\n` +
-      `- Return exactly the word INVALID if the input cannot reasonably be interpreted as a date or time\n` +
-      `- Output nothing else — no explanation, no markdown, no surrounding text\n\n` +
-      `Parsing rules:\n` +
-      `- Time-only input (e.g. "18:30", "6pm") → use today's date in the user's timezone\n` +
-      `- Date without year → use the current year; if that date has already passed, use next year\n` +
-      `- Relative expressions ("tomorrow", "next Monday", "in 2 hours") → resolve against the current date/time\n` +
-      `- When a date/time is ambiguous, prefer the nearest future occurrence`;
-
-    const userPrompt =
-      `Current UTC date/time: ${nowIso}\n` +
-      `User timezone: ${timezone}\n` +
-      `Current date/time there: ${moment.tz(now, timezone).format("dddd YYYY-MM-DDTHH:mm:ssZ")}\n\n` +
-      `Examples (illustrative — "now" = 2026-05-25T20:00:00Z, timezone Europe/Brussels = UTC+2 in summer):\n` +
-      `  "18:30"           → 2026-05-25T18:30:00+02:00\n` +
-      `  "tomorrow 9am"    → 2026-05-26T09:00:00+02:00\n` +
-      `  "15/03 18:30"     → 2026-03-15T18:30:00+01:00\n` +
-      `  "next Friday 3pm" → 2026-05-29T15:00:00+02:00\n` +
-      `  "in 2 hours"      → 2026-05-25T22:00:00+02:00\n` +
-      `  "dog"             → INVALID\n\n` +
-      `Parse this input: "${input}"`;
-
+  public async rewriteDate(input: string, timezone: string): Promise<string | null> {
+    const messages = buildRewriteMessages(input, timezone);
     const maxRetries = 2;
 
     let retries = 0;
@@ -96,21 +78,14 @@ export class OllamaAI {
       try {
         const result = await this.openai.chat.completions.create({
           model: this.model,
-          messages: [
-            { role: "system", content: systemPrompt },
-            { role: "user", content: userPrompt },
-          ],
+          messages,
           temperature: 0,
-          max_tokens: 30,
+          // Room for a model that thinks first; the answer itself is a few words.
+          max_tokens: 1024,
         });
         const text = result.choices[0]?.message?.content?.trim() || "INVALID";
-        log.debug("Ollama date parsing result:", text);
-        if (text.includes("INVALID")) return null;
-
-        const match = text.match(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})/);
-        if (match) return match[match.length - 1];
-
-        throw new Error("Failed to parse ISO string from response");
+        log.debug(`Ollama rewrote the date "${input}" as:`, text);
+        return text.includes("INVALID") ? null : text.replace(/^["'`]+|["'`.]+$/g, "");
       } catch (error: any) {
         const isRetryable = error.status === 503 || error.status === 429 || error.status >= 500 || error.message?.includes("503");
 
@@ -174,6 +149,7 @@ export class OllamaAI {
     let retries = 0;
     const maxRetries = 1;
     const maxToolRounds = 5;
+    let correction: { role: "system"; content: string } | null = null;
 
     for (let round = 0; round <= maxToolRounds; round++) {
       try {
@@ -181,11 +157,21 @@ export class OllamaAI {
 
         let result = await this.openai.chat.completions.create({
           model: this.model,
-          messages: messages,
+          messages: correction ? [...messages, correction] : messages,
           tools: TOOL_DEFINITIONS,
         });
 
         let responseMessage = result.choices[0].message;
+        const invented = responseMessage.tool_calls?.length ? [] : inventedTags(responseMessage.content ?? "", messages);
+        if (invented.length > 0) {
+          log.warn(`Model made up timestamps: ${invented.join(" ")}`);
+          if (!correction && round < maxToolRounds) {
+            // Not stored: the conversation goes on as if the wrong reply never happened.
+            correction = { role: "system", content: "Your reply had a <t:...> tag that no tool gave you, so its time is probably wrong. Call getTimestamp with the member's own words, then answer again." };
+            continue;
+          }
+          responseMessage = { ...responseMessage, content: "I nearly made up a time there, and that never ends well. Give me the day and time again, or use /timestamp." };
+        }
         messages.push(responseMessage);
 
         if (!responseMessage.tool_calls || responseMessage.tool_calls.length === 0) {

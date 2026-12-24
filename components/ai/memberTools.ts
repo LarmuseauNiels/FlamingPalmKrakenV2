@@ -203,7 +203,7 @@ export async function getTimestampString(rawArgs: string | object, authorId: str
     { label: "Relative", code: "R", example: "in 2 hours" },
   ];
 
-  let string = `Timestamps for "${datetimeInput}" (Timezone: ${timezoneWasSet ? timezone : "UTC (not set)"}):\n`;
+  let string = `"${datetimeInput}" is ${formatTime(parsed.toDate(), timezone)}${timezoneWasSet ? "" : " (no timezone set)"}. Timestamps:\n`;
   formats.forEach((f) => {
     const tag = `<t:${unixSeconds}:${f.code}>`;
     string += `${f.label}: ${tag} — copy: \`${tag}\`\n`;

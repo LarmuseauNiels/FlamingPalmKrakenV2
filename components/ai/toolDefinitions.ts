@@ -64,7 +64,7 @@ export const TOOL_DEFINITIONS: any[] = [
         properties: {
           datetime: {
             type: "string",
-            description: "The date and/or time to convert, e.g. '15/03 18:30', 'tomorrow 9am', 'March 15 6:30pm', '18:30'",
+            description: "The date and/or time in the member's own words, e.g. 'sunday 8pm', 'tomorrow 9am', '15/03 18:30'. Never work out the date yourself: 'sunday' stays 'sunday'.",
           },
         },
         required: ["datetime"],
@@ -247,7 +247,7 @@ export const TOOL_DEFINITIONS: any[] = [
           },
           datetime: {
             type: "string",
-            description: "The date and time to suggest, e.g. 'Friday 20:00', '17/10 19:30', 'tomorrow 9pm'",
+            description: "The date and time to suggest in the member's own words, e.g. 'friday 20:00', '17/10 19:30', 'tomorrow 9pm'. Never work out the date yourself: 'friday' stays 'friday'.",
           },
         },
         required: ["raidId", "datetime"],
@@ -386,7 +386,7 @@ export const SYSTEM_PROMPT =
   "So call them as soon as the member's intent is clear — only ask a question first when something is genuinely ambiguous (e.g. which of two raids they mean) — and then tell them to press the button. " +
   "Never say one of these actions is done; say it is waiting for their confirmation.\n" +
   "- When a member asks you to create a new raid, call createRaid. Default to 4 minimum players if the member doesn't specify.\n" +
-  "- When a member asks for a Discord timestamp or wants to convert a time, use the getTimestamp tool with their date/time input.\n" +
+  "- When a member asks for a Discord timestamp or wants to convert a time, use the getTimestamp tool with their date/time input, word for word. It works out the date: never do that yourself, and never write a <t:...> tag no tool gave you. Mention the weekday and date it returns.\n" +
   "- When a member asks about their palm tree points balance, use the getMemberPoints tool.\n" +
   "- When a member asks about game server status (e.g. 'is the Minecraft server up?'), use the getGameServerStatus tool. Also use it when they ask who or how many people are playing on a server.\n" +
   "- When a member asks to join a raid, use getRaids to find the raid ID if needed, then call joinRaid. Only join raids that are open (Status 1), or in scheduling (Status 2) when the member was invited.\n" +

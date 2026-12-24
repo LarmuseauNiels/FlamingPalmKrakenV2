@@ -181,7 +181,7 @@ export function createFakeClient(users: Record<string, FakeUserOptions> = {}, db
     modals: new Collection(),
     contextMenus: new Collection(),
     achievementsModule: { GetProfile: async () => Buffer.from("png"), GiveAchievement: async () => {}, checkAchievements: async () => {} },
-    ollamaAI: { parseDate: async () => null },
+    ollamaAI: { rewriteDate: async () => null },
   };
 
   return {

@@ -33,13 +33,14 @@ FlamingPalmKrakenV2/
 │   └── migrations/           # Prisma migration history
 ├── components/
 │   ├── FpgClient.ts          # Extended Discord.js Client — core hub class
-│   ├── OllamaAI.ts           # Ollama AI wrapper (OpenAI-compatible API): ask() loop, parseDate(), tool dispatch
+│   ├── OllamaAI.ts           # Ollama AI wrapper (OpenAI-compatible API): ask() loop, rewriteDate(), tool dispatch
 │   ├── ai/                   # Kraken AI tools — see "Kraken AI Assistant" below
 │   │   ├── toolDefinitions.ts # System prompt + tool definitions sent to the model
 │   │   ├── toolRegistry.ts   # Tool name → handler; checks definitions and handlers match at load
 │   │   ├── confirmation.ts   # CONFIRMED_TOOLS, pre-checks (checkConfirmable) and Confirm-button queueing
 │   │   ├── raidTools.ts / gameServerTools.ts / musicTools.ts / memberTools.ts  # Tool implementations by area
 │   │   ├── toolHelpers.ts    # parseArgs, formatTime, member/timezone lookups, role checks
+│   │   ├── timePrompt.ts     # Prompt that rewrites loose date wording for TimeParser
 │   │   └── types.ts          # ToolContext, ToolHandler
 │   └── AiConversationStore.ts # Persists AI conversations + pending Confirm buttons (AiConversation table)
 ├── events/                   # Discord.js event handlers (10 files)
@@ -325,6 +326,7 @@ With `discord_channel`, the channel name gets the player count as a suffix (`val
 - **Confirm buttons:** `createRaid`, `joinRaid`, `leaveRaid`, `manageGameServer` and `suggestRaidTime` (`CONFIRMED_TOOLS`) never act when the model calls them. They are pre-checked, queued as `PendingAction`s and shown as buttons (`aiConfirm_<index>` / `aiConfirm_cancel`, handled in `interactionHandlers/buttons/aiConfirm.ts`). Only the requesting member can press them; the tool runs (and re-validates) on press. To make a new tool need confirmation, add it to `CONFIRMED_TOOLS` and give it a case in `checkConfirmable` (both in `components/ai/confirmation.ts`); a test fails if a confirmed tool has no case.
 - **Adding a tool:** add its definition to `components/ai/toolDefinitions.ts`, implement it in the matching `components/ai/*Tools.ts` file, and map it in `TOOL_HANDLERS` (`components/ai/toolRegistry.ts`). A definition without a handler (or the reverse) stops the bot at startup.
 - **Times** in tool output use `formatTime()` (`components/ai/toolHelpers.ts`): member-local time plus a `<t:…:F>` Discord tag.
+- **Typed dates** go through `TimeParser.parse()` (`utils/TimeParser.ts`). Code always works out the date: `parseLocal()` uses fixed formats, then chrono-node to read the words. Only wording it can't read goes to the model, which rewrites it as a plain phrase (`components/ai/timePrompt.ts`) that goes through the same rules. Never let a model return a date: they get weekdays wrong. Add new wording to `__tests__/helpers/timeScenarios.ts`; compare models with `scripts/benchmarkTimeParsing.ts`.
 - **Music tools** act without a Confirm button; see [Music Player](#music-player).
 
 ---
