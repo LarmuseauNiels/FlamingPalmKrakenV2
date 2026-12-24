@@ -1,5 +1,6 @@
 import OpenAI from "openai";
 import moment from "moment-timezone";
+import { requiredEnv } from "../utils/config";
 import { createLogger } from "../utils/logger";
 import { PendingAction } from "./AiConversationStore";
 import { ToolContext } from "./ai/types";
@@ -47,7 +48,7 @@ export class OllamaAI {
   constructor() {
     this.openai = new OpenAI({
       baseURL: process.env.OLLAMA_BASE_URL || "https://ollama.com/v1",
-      apiKey: process.env.OLLAMA_AI_KEY || "",
+      apiKey: requiredEnv("OLLAMA_AI_KEY"),
       timeout: OLLAMA_REQUEST_TIMEOUT_MS,
       // ask() and parseDate() run their own backoff; SDK retries on top of
       // those multiplied the attempts (and the wait) up to 3x.
@@ -198,25 +199,21 @@ export class OllamaAI {
         log.debug("Ollama requested tool calls:", responseMessage.tool_calls);
 
         for (const [index, call] of responseMessage.tool_calls.entries()) {
+          // Every tool_call_id needs a reply or the next request is invalid.
+          let content: string;
           if (index >= MAX_TOOL_CALLS_PER_ROUND) {
-            // Every tool_call_id still needs a reply or the next request is invalid.
-            messages.push({
-              tool_call_id: call.id,
-              role: "tool",
-              name: call.type === "function" ? call.function.name : "unknown",
-              content: `Skipped: at most ${MAX_TOOL_CALLS_PER_ROUND} tool calls per step.`,
-            });
-            continue;
+            content = `Skipped: at most ${MAX_TOOL_CALLS_PER_ROUND} tool calls per step.`;
+          } else if (call.type === "function") {
+            content = await this.handleFunctionCall(call.function, toolCtx);
+          } else {
+            content = "Tool not found.";
           }
-          if (call.type === "function") {
-            const output = await this.handleFunctionCall(call.function, toolCtx);
-            messages.push({
-              tool_call_id: call.id,
-              role: "tool",
-              name: call.function.name,
-              content: output,
-            });
-          }
+          messages.push({
+            tool_call_id: call.id,
+            role: "tool",
+            name: call.type === "function" ? call.function.name : "unknown",
+            content,
+          });
         }
         // Loop back to send tool outputs and get next response
       } catch (error: any) {
@@ -247,11 +244,17 @@ export class OllamaAI {
     };
   }
 
+  /** Runs a tool the model called. Never throws: a failure is an answer the model can work with. */
   private async handleFunctionCall(call: any, ctx: ToolContext): Promise<string> {
-    if (CONFIRMED_TOOLS.has(call.name)) {
-      return await requestConfirmation(call.name, call.arguments, ctx);
+    try {
+      if (CONFIRMED_TOOLS.has(call.name)) {
+        return await requestConfirmation(call.name, call.arguments, ctx);
+      }
+      return await this.runTool(call.name, call.arguments, ctx);
+    } catch (error) {
+      log.error(`AI tool ${call.name} failed:`, error);
+      return `Error: ${call.name} failed. Tell the member it didn't work and to try again later.`;
     }
-    return await this.runTool(call.name, call.arguments, ctx);
   }
 
   /** Runs an action the member confirmed with its button. Returns a message for the member. */

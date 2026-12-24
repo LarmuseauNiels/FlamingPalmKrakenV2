@@ -92,6 +92,7 @@ FlamingPalmKrakenV2/
 │   ├── logger.ts             # Color-coded logger with Bugsnag integration
 │   ├── embedTheme.ts         # Shared embed look: colours by meaning, baseEmbed(), progress bars, safe truncation
 │   ├── scheduleJob.ts        # cron wrapper: no overlapping runs, errors always logged
+│   ├── publicUrl.ts          # parsePublicUrl() / fetchPublic(): refuses links into private networks (music, /create-spark)
 │   └── config.ts             # assertRequiredEnv() at boot, envInt() for bounded numeric env vars, DISCORD_IDS
 ├── assets/                   # Images and badge files for profile generation
 ├── fonts/                    # TTF fonts used by @napi-rs/canvas
@@ -308,7 +309,7 @@ With `discord_channel`, the channel name gets the player count as a suffix (`val
 - **Pause while loading:** pausing during the first seconds (player still `Buffering`) sets `pendingPause`, applied when playback starts.
 - **YouTube bot check:** from datacenter IPs (the CapRover server) YouTube answers playback with "Sign in to confirm you're not a bot"; searches still work. Fix with `YTDLP_COOKIES` or `YTDLP_PROXY`. The first time it happens in a process, a hint is posted to the bot log channel. Each yt-dlp run gets its own temp copy of the cookies (yt-dlp rewrites the file on exit), so the exported cookies are never rotated by the bot.
   To export cookies: use a **throwaway** Google account (YouTube may flag it). Open a private/incognito window, log in to YouTube, navigate to `https://www.youtube.com/robots.txt` in that same tab, export the youtube.com cookies with a cookies.txt extension (e.g. "Get cookies.txt LOCALLY"), then close the private window immediately so the browser never rotates that session. Base64 it (`base64 -w0 cookies.txt`, or PowerShell `[Convert]::ToBase64String([IO.File]::ReadAllBytes("cookies.txt"))`) and set it as `YTDLP_COOKIES` in CapRover. Pasting raw cookies into a web form usually turns tabs into spaces; the loader rejects that with an error log. Cookies typically last weeks to months; when the log-channel hint says they expired, export fresh ones.
-- **URL guard:** links must be `http(s)` to a public host; localhost, single-label hosts and private IPs are refused, so members can't point yt-dlp's generic extractor at the host's network.
+- **URL guard:** links must be `http(s)` to a public host; localhost, single-label hosts, private IPs and names that resolve to one are refused (`utils/publicUrl.ts`), so members can't point yt-dlp's generic extractor at the host's network. Tracks a link leads to are checked the same way. Not covered: yt-dlp does its own DNS lookup and follows redirects itself, so a public site that redirects to a private address, or whose DNS answer changes right after the check, still gets through.
 
 ## Kraken AI Assistant
 
@@ -380,8 +381,8 @@ overlapping runs (duplicate status messages, races), and a failing run is logged
 instead of becoming an unhandled rejection.
 
 ### Configuration
-- Required variables (`TOKEN`, `CLIENT_ID`, `GUILD_ID`, `DATABASE_URL`, `JWT_SECRET`)
-  are checked by `assertRequiredEnv()` at boot; the bot refuses to start without them.
+- Required variables (`TOKEN`, `CLIENT_ID`, `GUILD_ID`, `DATABASE_URL`, `JWT_SECRET`,
+  `OLLAMA_AI_KEY`) are checked by `assertRequiredEnv()` at boot; the bot refuses to start without them.
 - Read numeric variables with `envInt(name, fallback, min, max)`: an invalid value
   fails the boot instead of turning into `NaN` deep inside a query.
 - Discord channel/user IDs come from `DISCORD_IDS` (`utils/config.ts`), never a string

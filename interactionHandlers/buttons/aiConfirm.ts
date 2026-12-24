@@ -16,8 +16,7 @@ export default class AiConfirmHandler implements IHandler {
   async execute(interaction: ButtonInteraction) {
     const choice = interaction.customId.split("_")[1];
     const conversation = await AiConversationStore.get(interaction.message.id);
-    const actions = conversation?.pendingActions ?? [];
-    const open = actions.filter((a) => !a.done);
+    const open = conversation?.pendingActions.filter((a) => !a.done) ?? [];
 
     if (!conversation || open.length === 0) {
       await interaction.update({ components: [] });
@@ -30,23 +29,24 @@ export default class AiConfirmHandler implements IHandler {
     }
 
     if (choice === "cancel") {
-      open.forEach((a) => (a.done = true));
-      await AiConversationStore.setPendingActions(interaction.message.id, actions);
+      const { claimed } = await AiConversationStore.claimActions(interaction.message.id, "all");
+      if (claimed.length === 0) {
+        await this.alreadyHandled(interaction);
+        return;
+      }
       await interaction.update({ components: [] });
       await interaction.followUp({ content: "Cancelled — nothing was changed.", ephemeral: true });
-      await this.remember(conversation, interaction.message.id, `(I pressed Cancel on: ${open.map((a) => a.label).join(", ")})`, "Okay, cancelled.");
+      await this.remember(conversation, interaction.message.id, `(I pressed Cancel on: ${claimed.map((a) => a.label).join(", ")})`, "Okay, cancelled.");
       return;
     }
 
-    const action = actions[parseInt(choice)];
-    if (!action || action.done) {
-      await interaction.reply({ content: "That has already been handled.", ephemeral: true });
+    // Claim it and drop its button before running, so a double click can't run it twice.
+    const { claimed, actions } = await AiConversationStore.claimActions(interaction.message.id, parseInt(choice));
+    const [action] = claimed;
+    if (!action) {
+      await this.alreadyHandled(interaction);
       return;
     }
-
-    // Mark it done and drop its button before running, so a double click can't run it twice.
-    action.done = true;
-    await AiConversationStore.setPendingActions(interaction.message.id, actions);
     await interaction.update({ components: AiConversationStore.buildConfirmRows(actions) });
 
     let result: string;
@@ -60,6 +60,10 @@ export default class AiConfirmHandler implements IHandler {
 
     const sent = await interaction.followUp({ content: `✅ **${action.label}**\n${result}`, allowedMentions: { parse: ["users"] } });
     await this.remember(conversation, sent.id, `(I pressed Confirm: ${action.label})`, result);
+  }
+
+  private async alreadyHandled(interaction: ButtonInteraction) {
+    await interaction.reply({ content: "That has already been handled.", ephemeral: true });
   }
 
   /** Adds the button press to the conversation, so a reply to the result can continue it. */

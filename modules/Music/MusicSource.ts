@@ -1,11 +1,11 @@
 import { ChildProcessWithoutNullStreams, spawn } from "child_process";
 import { Readable } from "stream";
-import net from "net";
 import fs from "fs";
 import os from "os";
 import path from "path";
 import crypto from "crypto";
 import { createLogger } from "../../utils/logger";
+import { PrivateUrlError, PublicUrlError, parsePublicUrl } from "../../utils/publicUrl";
 
 const log = createLogger("MusicSource");
 
@@ -159,8 +159,7 @@ export async function resolveQuery(
 ): Promise<ResolveResult> {
   const trimmed = query.trim();
   const isUrl = /^https?:\/\//i.test(trimmed);
-  if (isUrl) assertPublicUrl(trimmed);
-  const target = isUrl ? trimmed : `ytsearch1:${trimmed}`;
+  const target = isUrl ? await assertPublicUrl(trimmed) : `ytsearch1:${trimmed}`;
 
   const info = await runJson([
     "-J",
@@ -180,7 +179,7 @@ export async function resolveQuery(
     .filter((t): t is Track => t !== null);
 
   return {
-    tracks,
+    tracks: isUrl ? await onlyPublic(tracks) : tracks,
     // A search is also a "playlist" to yt-dlp; only report real ones.
     playlistTitle: isPlaylist && isUrl ? info.title ?? "playlist" : null,
   };
@@ -215,37 +214,36 @@ function toTrack(entry: any, requestedBy: string): Track | null {
 /**
  * yt-dlp's generic extractor will fetch any URL it is given, so keep members
  * from pointing it at the host's own network (CapRover services, the router).
+ * Returns the link to give to yt-dlp.
  */
-function assertPublicUrl(raw: string) {
-  let host: string;
+async function assertPublicUrl(raw: string): Promise<string> {
   try {
-    host = new URL(raw).hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  } catch {
-    throw new MusicSourceError("That doesn't look like a valid link.");
+    return (await parsePublicUrl(raw)).href;
+  } catch (err) {
+    if (err instanceof PrivateUrlError) throw new MusicSourceError("I can only play links to public websites.");
+    if (err instanceof PublicUrlError) throw new MusicSourceError(err.message);
+    throw err;
   }
-  const blocked =
-    !host.includes(".") ||
-    host.endsWith(".local") ||
-    host.endsWith(".internal") ||
-    host === "localhost" ||
-    (net.isIP(host) !== 0 && isPrivateIp(host));
-  if (blocked) throw new MusicSourceError("I can only play links to public websites.");
 }
 
-function isPrivateIp(ip: string): boolean {
-  if (net.isIPv6(ip)) {
-    return ip === "::1" || /^(fc|fd|fe80)/i.test(ip) || ip.startsWith("::ffff:");
-  }
-  const [a, b] = ip.split(".").map(Number);
-  return (
-    a === 10 ||
-    a === 127 ||
-    a === 0 ||
-    (a === 169 && b === 254) ||
-    (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168) ||
-    (a === 100 && b >= 64 && b <= 127)
+/** The tracks with a public link: a page or playlist can list any address, and playing it fetches it. */
+async function onlyPublic(tracks: Track[]): Promise<Track[]> {
+  // One lookup per site: a playlist is usually all on the same one.
+  const sites = new Map<string, Promise<string>>();
+  const checked = await Promise.all(
+    tracks.map(async (track) => {
+      try {
+        const { href, origin } = new URL(track.url);
+        if (!sites.has(origin)) sites.set(origin, assertPublicUrl(href));
+        await sites.get(origin);
+        return { ...track, url: href };
+      } catch (err) {
+        log.warn(`Left out ${track.url}: ${(err as Error).message}`);
+        return null;
+      }
+    })
   );
+  return checked.filter((t): t is Track => t !== null);
 }
 
 /**

@@ -1,8 +1,9 @@
 /**
- * Stand-ins for yt-dlp and the voice library. Import right after helpers/env:
- * both are picked up when the bot's music modules load.
+ * Stand-ins for yt-dlp, DNS and the voice library. Import right after helpers/env:
+ * they are picked up when the bot's music modules load.
  */
 import { after } from "node:test";
+import dns from "dns";
 import fs from "fs";
 import os from "os";
 import path from "path";
@@ -29,6 +30,9 @@ export function ytdlpAnswers(answer: unknown, error = "") {
 
 /** The arguments of the last run, or null when yt-dlp wasn't started. */
 export const ytdlpArgs = () => (fs.existsSync(file("args")) ? fs.readFileSync(file("args"), "utf8").trim().split("\n") : null);
+
+/** Every website exists, at a public address. */
+dns.promises.lookup = (async () => [{ address: "93.184.215.14", family: 4 }]) as any;
 
 /** The voice library with its exports made replaceable for mock.method. */
 export const voice: any = { ...require("@discordjs/voice") };

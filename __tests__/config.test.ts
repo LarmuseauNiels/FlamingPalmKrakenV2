@@ -37,11 +37,12 @@ test("envInt rejects a fallback outside its own bounds", () => {
 });
 
 test("assertRequiredEnv names every missing variable", () => {
-  const complete = { TOKEN: "t", CLIENT_ID: "c", GUILD_ID: "g", DATABASE_URL: "d", JWT_SECRET: "j" };
+  const complete = { TOKEN: "t", CLIENT_ID: "c", GUILD_ID: "g", DATABASE_URL: "d", JWT_SECRET: "j", OLLAMA_AI_KEY: "o" };
   withEnv(complete, () => assertRequiredEnv());
   withEnv({ ...complete, TOKEN: undefined, JWT_SECRET: " " }, () =>
     assert.throws(() => assertRequiredEnv(), /TOKEN, JWT_SECRET/)
   );
+  withEnv({ ...complete, OLLAMA_AI_KEY: undefined }, () => assert.throws(() => assertRequiredEnv(), /: OLLAMA_AI_KEY$/));
 });
 
 test("requiredEnv returns the trimmed value or throws", () => {

@@ -2,6 +2,7 @@ import "./helpers/env";
 import { voice, ytdlpAnswers as ytdlp, ytdlpArgs } from "./helpers/music";
 import { afterEach, mock, test } from "node:test";
 import assert from "node:assert/strict";
+import dns from "dns";
 import { EventEmitter } from "events";
 import { PassThrough } from "stream";
 import type { Track } from "../modules/Music/MusicSource";
@@ -45,11 +46,52 @@ test("links into the host's own network are refused before yt-dlp sees them", as
   }
 });
 
-test("a trailing dot doesn't get a link past the guard", { todo: "assertPublicUrl compares the host with its trailing dot, so http://localhost./ is allowed" }, async () => {
+test("a trailing dot doesn't get a link past the guard", async () => {
   ytdlp({ webpage_url: "https://example.com", title: "x" });
   for (const url of ["http://localhost./", "http://captain./", "http://db.internal./"]) {
     await assert.rejects(source.resolveQuery(url, "m1"), /public websites/, url);
   }
+});
+
+test("other spellings of private addresses are refused, public ones aren't", async () => {
+  ytdlp({ webpage_url: "https://example.com", title: "x" });
+  for (const url of [
+    "http://localhost../", "http://127.0.0.1./", "http://a.localhost/", "http://router.lan/", "http://0/", "http://0177.0.0.1/", "http://127.1/",
+    "http://100.127.255.254/", "http://198.18.0.1/", "http://255.255.255.255/", "http://[::]/", "http://[0:0:0:0:0:0:0:1]/", "http://[::ffff:127.0.0.1]/",
+    "http://[::ffff:7f00:1]/", "http://[::127.0.0.1]/", "http://[64:ff9b::a00:1]/", "http://[2002:a00:1::]/", "http://[fc00::1]/", "http://[fe80::1]/",
+    "http://[febf::1]/", "http://[ff02::1]/",
+  ]) {
+    await assert.rejects(source.resolveQuery(url, "m1"), source.MusicSourceError, url);
+    assert.equal(ytdlpArgs(), null, url);
+  }
+  for (const url of ["http://100.128.0.1/", "http://[2606:4700:4700::1111]/"]) {
+    assert.equal((await source.resolveQuery(url, "m1")).tracks.length, 1, url);
+  }
+});
+
+test("a name that resolves to a private address is refused, and so is one that doesn't resolve", async () => {
+  ytdlp({ webpage_url: "https://example.com", title: "x" });
+  let answer: string[] = [];
+  mock.method(dns.promises, "lookup", async () => {
+    if (answer.length === 0) throw new Error("ENOTFOUND");
+    return answer.map((address) => ({ address, family: address.includes(":") ? 6 : 4 }));
+  });
+  for (answer of [["10.0.0.5"], ["93.184.215.14", "127.0.0.1"], ["::1"], ["fe80::1%eth0"], ["::ffff:192.168.1.1"]]) {
+    await assert.rejects(source.resolveQuery("https://sneaky.test/a.mp3", "m1"), /public websites/, answer.join());
+  }
+  answer = [];
+  await assert.rejects(source.resolveQuery("https://gone.test/", "m1"), /couldn't find that website/);
+  assert.equal(ytdlpArgs(), null);
+});
+
+test("yt-dlp gets the link as it was checked, and a playlist can't list private addresses", async () => {
+  ytdlp({ _type: "playlist", title: "Mix", entries: [
+    { url: "http://10.0.0.1/a.mp3", title: "Router" }, { url: "http://localhost./b.mp3", title: "Self" }, { url: "https://a.test/1", title: "One" },
+  ] });
+  // Python would read 127.0.0.1 as the host of this one.
+  const { tracks } = await source.resolveQuery("http://a.test\\@127.0.0.1/", "m1");
+  assert.equal(ytdlpArgs()!.pop(), "http://a.test/@127.0.0.1/");
+  assert.deepEqual(tracks.map((t) => t.title), ["One"]);
 });
 
 test("words are searched for, and can't be taken for yt-dlp options", async () => {

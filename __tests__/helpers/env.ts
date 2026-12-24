@@ -3,6 +3,7 @@
  * load time in a known state, and makes any real network connection fail, so a
  * forgotten stub shows up as an error instead of a call to a live service.
  */
+import dns from "dns";
 import net from "net";
 import axios from "axios";
 
@@ -33,6 +34,10 @@ net.Socket.prototype.connect = function (this: net.Socket, ...args: any[]) {
   }
   return (connect as any).apply(this, args);
 } as any;
+
+dns.promises.lookup = (async (host: string) => {
+  throw new Error(`A test looked up ${host}`);
+}) as any;
 
 axios.defaults.adapter = async (config) => {
   throw new Error(`A test made an unstubbed request: ${config.method} ${config.url}`);

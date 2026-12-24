@@ -4,17 +4,23 @@ import {
   GuildScheduledEventPrivacyLevel,
   GuildScheduledEventEntityType,
   ForumChannel,
+  PermissionFlagsBits,
 } from "discord.js";
 import moment from "moment-timezone";
 import { IHandler } from "../../interfaces/IHandler";
 import { createLogger } from "../../utils/logger";
 import { DISCORD_IDS } from "../../utils/config";
+import { PublicUrlError, fetchPublic } from "../../utils/publicUrl";
 
 const log = createLogger("CreateSparkCommand");
 
 const SPARK_TIMEZONE = "Europe/Brussels";
 const SPARK_DAY = 6; // Saturday
 const SPARK_START_HOUR = 20;
+
+/** For the page and for its banner image. */
+const DOWNLOAD_TIMEOUT_MS = 15_000;
+const MAX_DOWNLOAD_BYTES = 10 * 1024 * 1024;
 
 export default class CreateSparkCommand implements IHandler {
   name: string = "create-spark";
@@ -26,6 +32,9 @@ export default class CreateSparkCommand implements IHandler {
         .setName("steamurl")
         .setDescription("Steam URL to extract the banner image")
         .setRequired(true)
+    )
+    .setDefaultMemberPermissions(
+      PermissionFlagsBits.Administrator
     ) as SlashCommandBuilder;
   async execute(interaction: ChatInputCommandInteraction): Promise<void> {
     // Ensure the command is run in a guild
@@ -48,8 +57,8 @@ export default class CreateSparkCommand implements IHandler {
       const steamUrl = interaction.options.getString("steamurl", true);
 
       // Fetch the HTML content from the provided Steam URL
-      const response = await fetch(steamUrl);
-      const html = await response.text();
+      const page = await fetchPublic(steamUrl, DOWNLOAD_TIMEOUT_MS, MAX_DOWNLOAD_BYTES);
+      const html = page.body.toString("utf8");
 
       // Extract the banner image URL from the Steam page using the og:image meta tag
       const bannerRegex = /<meta property="og:image" content="(.*?)"/;
@@ -71,11 +80,9 @@ export default class CreateSparkCommand implements IHandler {
       const gameName = titleMatch[1].replace(/\s+on Steam$/i, "").trim();
 
       // Fetch the banner image and convert it to a base64 string
-      const imageResponse = await fetch(bannerUrl);
-      const buffer = Buffer.from(await imageResponse.arrayBuffer());
-      const contentType =
-        imageResponse.headers.get("content-type") || "image/png";
-      const base64Image = `data:${contentType};base64,${buffer.toString(
+      const image = await fetchPublic(bannerUrl, DOWNLOAD_TIMEOUT_MS, MAX_DOWNLOAD_BYTES);
+      const contentType = image.contentType || "image/png";
+      const base64Image = `data:${contentType};base64,${image.body.toString(
         "base64"
       )}`;
 
@@ -123,6 +130,10 @@ export default class CreateSparkCommand implements IHandler {
         )}:F>.`,
       });
     } catch (error) {
+      if (error instanceof PublicUrlError) {
+        await this.fail(interaction, error.message);
+        return;
+      }
       log.error("Error creating scheduled event:", error);
       await this.fail(
         interaction,

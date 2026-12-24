@@ -67,7 +67,7 @@ test("commands that hand out or remove things are for administrators", () => {
   const all = [...client.commands.values(), ...client.contextMenus.values()].map((h) => (h.data as any).toJSON());
   const restricted = all.filter((c) => c.default_member_permissions === DENIED_IN_DISCORD).map((c) => c.name);
   assert.deepEqual(
-    ["admin", "event-summary", "give-achievement", "give-event", "info", "raid-resend", "remove"]
+    ["admin", "create-spark", "event-summary", "give-achievement", "give-event", "info", "raid-resend", "remove"]
       .filter((name) => !restricted.includes(name)),
     []
   );

@@ -146,12 +146,16 @@ test("an empty answer still says something", async () => {
   assert.match((await assistant([""]).ask("hi")).response, /Try again/);
 });
 
-test("a conversation can go on after a tool failed", { todo: "OllamaAI.ask stores the tool calls without their answers, which the next request is refused for" }, async () => {
+test("a conversation can go on after a tool failed", async () => {
   const w = assistant([[["getRaids", {}], ["getStore", {}]], "Here you go"]);
   w.db.before("raids.findMany", () => { throw new Error("db down"); });
   const failed = await w.ask("raids?");
   assert.match(failed.response, /hit a reef|Here you go/);
   assertToolCallsAnswered(failed.messages);
+  const [broken, store] = w.toolReplies();
+  assert.match(broken, /getRaids failed/);
+  assert.doesNotMatch(broken, /db down/);
+  assert.match(store, /store/i);
 });
 
 // --- dates typed by members ----------------------------------------------------------
@@ -334,10 +338,24 @@ test("a button older than a day has expired", async () => {
   assert.deepEqual(w.players(), ["m2"]);
 });
 
-test("a double click runs the action once", { todo: "aiConfirm reads the pending actions and marks them done in two steps" }, async () => {
+test("a double click runs the action once", async () => {
   const w = await offered([], [["createRaid", { title: "Vault" }]]);
-  await Promise.all([w.press("m1", 0), w.press("m1", 0)]);
+  const clicks = await Promise.all([w.press("m1", 0), w.press("m1", 0)]);
   assert.equal(w.db.tables.Raids.length, 1);
+  assert.equal(clicks.filter((c) => /already been handled/.test(c.shown()) && c.isPrivate()).length, 1);
+});
+
+test("two different buttons at once both count, and Cancel stops only what hasn't run", async () => {
+  const two: Call[] = [["createRaid", { title: "Vault" }], ["createRaid", { title: "Crypt" }]];
+  const both = await offered([], two);
+  await Promise.all([both.press("m1", 0), both.press("m1", 1)]);
+  assert.deepEqual(both.db.tables.Raids.map((r) => r.Title).sort(), ["Crypt", "Vault"]);
+
+  const w = await offered([], [two[0]]);
+  const [confirm, cancel] = await Promise.all([w.press("m1", 0), w.press("m1", "cancel")]);
+  const ran = w.db.tables.Raids.length;
+  assert.match((ran ? cancel : confirm).shown(), /already been handled/);
+  assert.match((ran ? confirm : cancel).shown(), ran ? /Vault/ : /nothing was changed/);
 });
 
 // --- stored conversations ----------------------------------------------------------------

@@ -15,6 +15,8 @@ import { fakeInteraction, createFakeClient, install, FakeDiscord } from "./helpe
 import { settle } from "./helpers/env";
 import { assertThrowawayDatabase, connectTestDatabase, emptyDatabase } from "./helpers/database";
 import { AchievementsModule } from "../modules/AchievementsModule";
+import { AiConversationStore } from "../components/AiConversationStore";
+import AiConfirmHandler from "../interactionHandlers/buttons/aiConfirm";
 import { RaidModule } from "../modules/RaidModule";
 import { RaidScheduler } from "../modules/RaidScheduler";
 import { RaidInvites } from "../modules/RaidInvites";
@@ -289,6 +291,33 @@ describe("against a real database", { skip: url ? false : "TEST_DATABASE_URL is 
     assert.equal(await prisma.raidInvites.count(), 1);
     assert.equal(discord.rawDmsTo("m3").length, 1);
     assert.equal(results.length, 2);
+  });
+
+  // --- Confirm buttons ------------------------------------------------------------------------
+
+  test("clicking Confirm several times at once runs each action once", async () => {
+    const ran: string[] = [];
+    discord.client.ollamaAI.runConfirmedAction = async (action: any) => (ran.push(action.label), "done");
+    const press = async (message: string, choice: number | "cancel") => {
+      const i = fakeInteraction("button", { user: "m1", customId: `aiConfirm_${choice}`, message: { id: message } });
+      await new AiConfirmHandler().execute(i as any);
+      return i.shown();
+    };
+    for (let round = 0; round < 20; round++) {
+      ran.length = 0;
+      const id = `answer-${round}`;
+      const pending = ["A", "B"].map((label) => ({ tool: "createRaid", args: {}, label, userId: "m1" }));
+      await AiConversationStore.save([id], "c1", "m1", [], pending);
+      const shown = await Promise.all([0, 1, 0, 1, 0, 1].map((n) => press(id, n)));
+      assert.deepEqual([...ran].sort(), ["A", "B"]);
+      assert.equal(shown.filter((s) => /already been handled|expired/.test(s)).length, 4);
+      assert.equal((await prisma.aiConversation.findUnique({ where: { MessageId: id } }))!.PendingActions, null);
+
+      ran.length = 0;
+      await AiConversationStore.save([id], "c1", "m1", [], [pending[0]]);
+      const [confirmed, cancelled] = await Promise.all([press(id, 0), press(id, "cancel")]);
+      assert.equal(/nothing was changed/.test(cancelled), ran.length === 0, `${confirmed} / ${cancelled}`);
+    }
   });
 
   // --- voice history ----------------------------------------------------------------------

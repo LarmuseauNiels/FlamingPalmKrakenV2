@@ -5,7 +5,7 @@
  */
 
 /** Variables the bot cannot run without. Optional ones are read where used. */
-const REQUIRED_ENV = ["TOKEN", "CLIENT_ID", "GUILD_ID", "DATABASE_URL", "JWT_SECRET"] as const;
+const REQUIRED_ENV = ["TOKEN", "CLIENT_ID", "GUILD_ID", "DATABASE_URL", "JWT_SECRET", "OLLAMA_AI_KEY"] as const;
 
 /** Throws when a required variable is missing or blank, naming all of them at once. */
 export function assertRequiredEnv(): void {

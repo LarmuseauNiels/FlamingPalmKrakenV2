@@ -10,6 +10,8 @@ const DM_CONTEXT_TTL_MS = 30 * 60 * 1000;
 /** Keep roughly this many messages of history; older turns are dropped. */
 const MAX_HISTORY_MESSAGES = 40;
 const PRUNE_INTERVAL_MS = 10 * 60 * 1000;
+/** Every lost attempt means another button was pressed first, and there are only a few. */
+const MAX_CLAIM_ATTEMPTS = 10;
 
 /**
  * An action the AI wants to take that the member must confirm with a button
@@ -82,12 +84,28 @@ export abstract class AiConversationStore {
     this.prune();
   }
 
-  static async setPendingActions(messageId: string, pendingActions: PendingAction[]): Promise<void> {
-    const open = pendingActions.some((a) => !a.done);
-    await global.client.prisma.aiConversation.update({
-      where: { MessageId: messageId },
-      data: { PendingActions: open ? JSON.stringify(pendingActions) : null },
-    });
+  /**
+   * Marks one open action (by index) or all of them done, before they run or
+   * are cancelled. `claimed` is empty when another click was first: the row is
+   * only written if it is still what was read, so an action is claimed once.
+   */
+  static async claimActions(messageId: string, choice: number | "all"): Promise<{ claimed: PendingAction[]; actions: PendingAction[] }> {
+    for (let attempt = 0; attempt < MAX_CLAIM_ATTEMPTS; attempt++) {
+      const row = await global.client.prisma.aiConversation.findUnique({ where: { MessageId: messageId } });
+      const actions = row ? this.fromRow(row).pendingActions : [];
+      const claimed = actions.filter((a, index) => !a.done && (choice === "all" || choice === index));
+      if (!row || claimed.length === 0) return { claimed: [], actions };
+
+      claimed.forEach((a) => (a.done = true));
+      const open = actions.some((a) => !a.done);
+      const { count } = await global.client.prisma.aiConversation.updateMany({
+        where: { MessageId: messageId, PendingActions: row.PendingActions },
+        data: { PendingActions: open ? JSON.stringify(actions) : null },
+      });
+      if (count === 1) return { claimed, actions };
+      // Another button was pressed in between, maybe a different one: look again.
+    }
+    throw new Error(`Could not claim the AI actions of message ${messageId}`);
   }
 
   /** Confirm button per open action, plus one Cancel button for all of them. */

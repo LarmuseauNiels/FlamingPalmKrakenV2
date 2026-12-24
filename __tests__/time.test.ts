@@ -33,7 +33,7 @@ test("typed dates are read day first, in the given timezone, without asking the 
   }
 });
 
-test("a time without a date is on the member's day", { todo: "TimeParser takes today's date in UTC: the wrong day around midnight" }, async () => {
+test("a time without a date is on the member's day", async () => {
   raidWorld();
   const at = async (now: string, zone: string) => {
     mock.timers.reset();
@@ -58,10 +58,38 @@ test("anything else goes to the AI; without an answer the date is invalid", asyn
   assert.equal((await TimeParser.parse("whenever", "UTC")).isValid(), false);
 });
 
-test("in December, a January date without a year is next January", { todo: "TimeParser takes the current year, so '03/01 20:00' is refused as past in December" }, async () => {
+test("in December, a January date without a year is next January", async () => {
   raidWorld();
   mock.timers.setTime(Date.parse("2026-12-20T12:00:00Z"));
   assert.equal((await TimeParser.parse("03/01 20:00", "UTC")).toISOString(), "2027-01-03T20:00:00.000Z");
+});
+
+test("a left out year is this one, or next year's when that is long gone", async () => {
+  const w = raidWorld();
+  const cases: [now: string, input: string, zone: string, expected: string | null][] = [
+    ["2026-12-20T12:00:00Z", "January 3 8:00 PM", "America/New_York", "2027-01-04T01:00:00.000Z"],
+    ["2026-12-20T12:00:00Z", "3 January", "UTC", "2027-01-03T00:00:00.000Z"],
+    // Only just past, or typed with its year: still past.
+    ["2026-12-20T12:00:00Z", "19/12 20:00", "UTC", "2026-12-19T20:00:00.000Z"],
+    ["2026-12-20T12:00:00Z", "03/01/2026 20:00", "UTC", "2026-01-03T20:00:00.000Z"],
+    ["2026-01-05T12:00:00Z", "28/12 20:00", "UTC", "2026-12-28T20:00:00.000Z"],
+    // New Year's Eve in one zone, New Year's Day in the other.
+    ["2026-12-31T23:30:00Z", "01/01 20:00", "Europe/Brussels", "2027-01-01T19:00:00.000Z"],
+    ["2027-01-01T02:00:00Z", "31/12 23:00", "America/New_York", "2027-01-01T04:00:00.000Z"],
+    // 2028 is a leap year, 2026 and 2027 aren't.
+    ["2027-12-20T12:00:00Z", "29/02 20:00", "UTC", "2028-02-29T20:00:00.000Z"],
+    ["2028-02-01T12:00:00Z", "29/02 20:00", "UTC", "2028-02-29T20:00:00.000Z"],
+    ["2026-02-01T12:00:00Z", "29/02 20:00", "UTC", null],
+    // The clocks change on 28 March 2027 and 25 October 2026, between now and then.
+    ["2026-12-20T12:00:00Z", "28/03 20:00", "Europe/Brussels", "2027-03-28T18:00:00.000Z"],
+    ["2026-10-24T22:30:00Z", "20:00", "Europe/Brussels", "2026-10-25T19:00:00.000Z"],
+  ];
+  w.client.ollamaAI.parseDate = async () => null;
+  for (const [now, input, zone, expected] of cases) {
+    mock.timers.setTime(Date.parse(now));
+    const parsed = await TimeParser.parse(input, zone);
+    assert.equal(parsed.isValid() ? parsed.toISOString() : null, expected, `${input} in ${zone} at ${now}`);
+  }
 });
 
 test("the timezone picker puts likely zones first, shows their clocks, and fits a menu", () => {
