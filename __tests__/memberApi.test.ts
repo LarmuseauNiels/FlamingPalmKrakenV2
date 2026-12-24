@@ -464,6 +464,15 @@ test("a profile saved with names that have no image keeps its other images and c
   assert.equal((await api.post("/members/setBadge", m1(), { slot: 1, fileName: "raid5" })).status, 200);
 });
 
+test("a profile saved with empty colors gets the default ones", async () => {
+  const w = profileWorld();
+  const profile = w.db.add("Profile", { userid: "m1", StatusColor: null, ProgressBarColor: null });
+  const card = async () => (await api.get("/members/profileImage", m1())).text;
+  const defaults = await card();
+  Object.assign(profile, { StatusColor: "", ProgressBarColor: "" });
+  assert.equal(await card(), defaults);
+});
+
 test("GET /profileTester is for admins outside production", async () => {
   raidWorld();
   assert.equal((await api.get("/profileTester")).status, 401);

@@ -71,14 +71,15 @@ export class OllamaAI {
       `- Return exactly the word INVALID if the input cannot reasonably be interpreted as a date or time\n` +
       `- Output nothing else — no explanation, no markdown, no surrounding text\n\n` +
       `Parsing rules:\n` +
-      `- Time-only input (e.g. "18:30", "6pm") → use today's date\n` +
+      `- Time-only input (e.g. "18:30", "6pm") → use today's date in the user's timezone\n` +
       `- Date without year → use the current year; if that date has already passed, use next year\n` +
       `- Relative expressions ("tomorrow", "next Monday", "in 2 hours") → resolve against the current date/time\n` +
       `- When a date/time is ambiguous, prefer the nearest future occurrence`;
 
     const userPrompt =
       `Current UTC date/time: ${nowIso}\n` +
-      `User timezone: ${timezone}\n\n` +
+      `User timezone: ${timezone}\n` +
+      `Current date/time there: ${moment.tz(now, timezone).format("dddd YYYY-MM-DDTHH:mm:ssZ")}\n\n` +
       `Examples (illustrative — "now" = 2026-05-25T20:00:00Z, timezone Europe/Brussels = UTC+2 in summer):\n` +
       `  "18:30"           → 2026-05-25T18:30:00+02:00\n` +
       `  "tomorrow 9am"    → 2026-05-26T09:00:00+02:00\n` +

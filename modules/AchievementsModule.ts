@@ -201,8 +201,8 @@ FROM (
       .setRequiredXP(this.getRequiredXp(this.getLevel(member.XP)))
       .setRank(1, "RANK", false)
       .setLevel(this.getLevel(member.XP), "LEVEL", true)
-      .setCustomStatusColor(member?.Profile?.StatusColor ?? "#00FF00")
-      .setProgressBar(member?.Profile?.ProgressBarColor ?? "#FF0000", "COLOR")
+      .setCustomStatusColor(member?.Profile?.StatusColor || "#00FF00")
+      .setProgressBar(member?.Profile?.ProgressBarColor || "#FF0000", "COLOR")
       .setBackground("COLOR", "#2b2f35")
       .setAchievements([]);
     // Names saved before they were checked may have no image: leave those out.

@@ -68,7 +68,7 @@ export default class TimestampCommand implements IHandler {
       await interaction.editReply({
         content: [
           `Could not parse **${datetimeInput}** as a date/time.`,
-          `Accepted formats: \`DD/MM HH:mm\`, \`DD/MM/YYYY HH:mm\`, \`HH:mm\`, \`March 15 6:30pm\`, etc. Year defaults to current year if omitted.`,
+          `Accepted formats: \`DD/MM HH:mm\`, \`DD/MM/YYYY HH:mm\`, \`HH:mm\`, \`March 15 6:30pm\`, etc. Without a year it's this year, or next year if that was more than 6 months ago.`,
           `Your configured timezone is **${timezone}**. Use \`/set-timezone\` to change it.`,
         ].join("\n"),
       });
