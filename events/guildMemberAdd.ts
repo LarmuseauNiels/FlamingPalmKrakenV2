@@ -1,4 +1,4 @@
-import { Collection, Invite, GuildMember, Role } from "discord.js";
+import { Collection, Invite, GuildMember, Role, User } from "discord.js";
 import { IEvent } from "../interfaces/IEvent";
 import { createLogger } from "../utils/logger";
 import { DISCORD_IDS } from "../utils/config";
@@ -26,6 +26,24 @@ export function findUsedInviteCode(
 
 function countUses(invites: Collection<string, Invite>): Map<string, number> {
   return new Map(invites.map((invite) => [invite.code, invite.uses ?? 0]));
+}
+
+/** Creates or updates someone's Members row. */
+async function saveMember(id: string, { username, avatar }: User): Promise<void> {
+  const save = () =>
+    global.client.prisma.members.upsert({
+      where: { ID: id },
+      update: { DisplayName: username, avatar },
+      create: { ID: id, DisplayName: username, avatar },
+    });
+  try {
+    await save();
+  } catch (err: any) {
+    // Two people joining at once through a new inviter both create that row.
+    // The loser finds it on the second try.
+    if (err?.code !== "P2002") throw err;
+    await save();
+  }
 }
 
 export default class guildMemberAdd implements IEvent {
@@ -72,31 +90,9 @@ export default class guildMemberAdd implements IEvent {
       )
       .setTimestamp();
     try {
-      await global.client.prisma.members.upsert({
-        where: { ID: GuildMember.id },
-        update: {
-          DisplayName: GuildMember.user.username,
-          avatar: GuildMember.user.avatar,
-        },
-        create: {
-          ID: GuildMember.id,
-          DisplayName: GuildMember.user.username,
-          avatar: GuildMember.user.avatar,
-        },
-      });
+      await saveMember(GuildMember.id, GuildMember.user);
       if (usedInvite?.inviter) {
-        await global.client.prisma.members.upsert({
-          where: { ID: usedInvite.inviter.id },
-          update: {
-            DisplayName: usedInvite.inviter.username,
-            avatar: usedInvite.inviter.avatar,
-          },
-          create: {
-            ID: usedInvite.inviter.id,
-            DisplayName: usedInvite.inviter.username,
-            avatar: usedInvite.inviter.avatar,
-          },
-        });
+        await saveMember(usedInvite.inviter.id, usedInvite.inviter);
 
         await global.client.prisma.refferals.create({
           data: {

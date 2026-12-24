@@ -18,6 +18,35 @@ function toShopItemDto(reward: any) {
   };
 }
 
+/**
+ * Marks one reward of a referral as given and pays the referrer, both or
+ * neither. False when it was already given, also by a request at the same moment.
+ */
+async function payReferralReward(
+  userid: string,
+  refferer: string,
+  column: "RegularRewarded" | "MemberRewarded",
+  points: number,
+  lastComment: string
+): Promise<boolean> {
+  return global.client.prisma.$transaction(async (tx) => {
+    // The same lock, taken first, as in GiveAchievement: otherwise the first
+    // payment and an award at the same moment both create the Points row.
+    await tx.$queryRaw`SELECT ID FROM Members WHERE ID = ${refferer} FOR UPDATE`;
+    const claimed = await tx.refferals.updateMany({
+      where: { userid, refferer, [column]: null },
+      data: { [column]: new Date() },
+    });
+    if (claimed.count === 0) return false;
+    await tx.points.upsert({
+      where: { userid: refferer },
+      update: { TotalPoints: { increment: points }, lastComment },
+      create: { userid: refferer, TotalPoints: points, lastComment },
+    });
+    return true;
+  });
+}
+
 export function adminEndPoints(app: Express) {
   let apiPrefix = "/admin/";
 
@@ -285,21 +314,11 @@ export function adminEndPoints(app: Express) {
       if (!referral.IsValid) return res.status(400).send("Referral has not been validated yet");
       if (referral.RegularRewarded) return res.status(400).send("Regular reward already given");
 
-      await global.client.prisma.$transaction([
-        global.client.prisma.refferals.update({
-          where: { userid_refferer: { userid: userId, refferer: referrerId } },
-          data: { RegularRewarded: new Date() },
-        }),
-        global.client.prisma.points.upsert({
-          where: { userid: referrerId },
-          update: { TotalPoints: { increment: pointsToAward }, lastComment: "Referral regular reward" },
-          create: { userid: referrerId, TotalPoints: pointsToAward, lastComment: "Referral regular reward" },
-        }),
-      ]);
+      const paid = await payReferralReward(userId, referrerId, "RegularRewarded", pointsToAward, "Referral regular reward");
+      if (!paid) return res.status(400).send("Regular reward already given");
 
       res.status(200).send(jsonify({ success: true, pointsAwarded: pointsToAward }));
     } catch (err) {
-      if (prismaErrorCode(err) === "P2025") return res.status(404).send("Referral not found");
       log.error("Failed to give regular reward:", err);
       res.status(500).send("Failed to give regular reward");
     }
@@ -318,21 +337,11 @@ export function adminEndPoints(app: Express) {
       if (!referral.IsValid) return res.status(400).send("Referral has not been validated yet");
       if (referral.MemberRewarded) return res.status(400).send("Member reward already given");
 
-      await global.client.prisma.$transaction([
-        global.client.prisma.refferals.update({
-          where: { userid_refferer: { userid: userId, refferer: referrerId } },
-          data: { MemberRewarded: new Date() },
-        }),
-        global.client.prisma.points.upsert({
-          where: { userid: referrerId },
-          update: { TotalPoints: { increment: pointsToAward }, lastComment: "Referral member reward" },
-          create: { userid: referrerId, TotalPoints: pointsToAward, lastComment: "Referral member reward" },
-        }),
-      ]);
+      const paid = await payReferralReward(userId, referrerId, "MemberRewarded", pointsToAward, "Referral member reward");
+      if (!paid) return res.status(400).send("Member reward already given");
 
       res.status(200).send(jsonify({ success: true, pointsAwarded: pointsToAward }));
     } catch (err) {
-      if (prismaErrorCode(err) === "P2025") return res.status(404).send("Referral not found");
       log.error("Failed to give member reward:", err);
       res.status(500).send("Failed to give member reward");
     }

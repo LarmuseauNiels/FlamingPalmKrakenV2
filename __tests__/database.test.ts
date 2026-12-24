@@ -9,6 +9,7 @@ import { ADMIN_ID } from "./helpers/env";
 import { after, before, beforeEach, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import type { PrismaClient } from "@prisma/client";
+import { Collection } from "discord.js";
 import { Api, adminToken, startApi, tokenFor } from "./helpers/api";
 import { fakeInteraction, createFakeClient, install, FakeDiscord } from "./helpers/discord";
 import { settle } from "./helpers/env";
@@ -19,6 +20,7 @@ import { RaidScheduler } from "../modules/RaidScheduler";
 import { RaidInvites } from "../modules/RaidInvites";
 import { runStatsRetention } from "../modules/StatsRetention";
 import { lastSeenInVoice, voiceActivityThisYear, voiceHoursByDay } from "../modules/VoiceActivity";
+import GuildMemberAdd from "../events/guildMemberAdd";
 import RaidVoteHandler from "../interactionHandlers/selects/raidVote";
 
 test("the database suite refuses anything that could be a real database", () => {
@@ -122,7 +124,7 @@ describe("against a real database", { skip: url ? false : "TEST_DATABASE_URL is 
     assert.equal(await s.balance("m1"), 5);
   });
 
-  test("two admins rewarding a referral at once pay once", { todo: "AdminEndPoints reward-* checks first and then updates without a condition" }, async () => {
+  test("two admins rewarding a referral at once pay once", async () => {
     const paid: number[] = [];
     for (let round = 0; round < 10; round++) {
       await prisma.points.deleteMany();
@@ -133,6 +135,52 @@ describe("against a real database", { skip: url ? false : "TEST_DATABASE_URL is 
       paid.push((await prisma.points.findUnique({ where: { userid: "m1" } }))!.TotalPoints);
     }
     assert.deepEqual(paid, paid.map(() => 50));
+  });
+
+  test("referral rewards, awards and purchases for one member at once all count, also for the first points", async () => {
+    const { ID } = await prisma.achievements.create({ data: { Name: "Event", points: 5, XpIncrease: 10 } });
+    const achievements = new AchievementsModule();
+    const s = await shop(40, 10, {});
+    for (let round = 0; round < 20; round++) {
+      await prisma.points.deleteMany();
+      await prisma.refferals.deleteMany();
+      await prisma.refferals.create({ data: { userid: "m2", refferer: "m1", IsValid: new Date() } });
+      // Half the rounds start without a Points row, so all of them want to create it.
+      if (round % 2) await prisma.points.create({ data: { userid: "m1", TotalPoints: 20 } });
+      const reward = (kind: string) => api.post(`/admin/referrals/m2/m1/reward-${kind}`, adminToken());
+      const [replies, bought] = await Promise.all([
+        Promise.all(["regular", "regular", "member", "member"].map(reward)),
+        all(2, () => s.buy("m1")),
+        all(3, () => achievements.GiveAchievement("m1", ID, ADMIN_ID, "at once")),
+      ]);
+      assert.deepEqual(replies.map((r) => r.status).sort(), [200, 200, 400, 400], replies.map((r) => r.text).join());
+      // Without a Points row yet, a purchase may be refused, but never fail.
+      for (const b of bought) assert.match(b, round % 2 ? /^bought$/ : /^(bought|400 (No points account found|Not enough points))$/);
+      const spent = bought.filter((b) => b === "bought").length * 10;
+      assert.equal(await s.balance("m1"), (round % 2 ? 20 : 0) + 50 + 100 + 15 - spent);
+    }
+  });
+
+  test("everyone joining at once through a new inviter counts as a referral", async () => {
+    const { ID } = await prisma.achievements.create({ data: { ID: 14, Name: "Referral", points: 5 } });
+    const inviter = { id: "inviter", username: "Inviter", avatar: null };
+    const client = (global as any).client;
+    client.achievementsModule = new AchievementsModule();
+    const invites = (uses: number) => new Collection([["a", { code: "a", uses, inviter }]]);
+    for (let round = 0; round < 20; round++) {
+      await emptyDatabase(prisma);
+      await prisma.achievements.create({ data: { ID, Name: "Referral", points: 5 } });
+      client.invites = new Collection([["guild", invites(1)]]);
+      await all(3, (i) =>
+        new GuildMemberAdd().execute({
+          id: `new-${i}`,
+          user: { username: `New ${i}`, avatar: null, createdAt: new Date(0), displayAvatarURL: () => "https://example.com/a.png" },
+          guild: { id: "guild", roles: { cache: new Collection() }, invites: { fetch: async () => invites(2) } },
+        } as any)
+      );
+      assert.equal(await prisma.refferals.count({ where: { refferer: "inviter" } }), 3);
+      assert.equal((await prisma.points.findUnique({ where: { userid: "inviter" } }))!.TotalPoints, 15);
+    }
   });
 
   // --- raids ---------------------------------------------------------------------------

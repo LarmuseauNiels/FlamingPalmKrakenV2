@@ -469,7 +469,7 @@ Key models and their purpose:
 |---|---|
 | `Members` | Discord member profiles |
 | `Points` | Current point balances |
-| `PointHistory` | Audit trail of point changes |
+| `PointHistory` | Log of point changes; only read, the bot never adds rows |
 | `Achievements` | Achievement definitions |
 | `Achievement_History` | Member achievement records |
 | `Raids` | Raid events |

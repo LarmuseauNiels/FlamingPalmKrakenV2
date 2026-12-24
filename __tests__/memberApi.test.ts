@@ -2,6 +2,7 @@ import "./helpers/env";
 import { ADMIN_ID, JWT_SECRET, settle, withEnv } from "./helpers/env";
 import { after, afterEach, before, mock, test } from "node:test";
 import assert from "node:assert/strict";
+import { readdirSync } from "node:fs";
 import axios from "axios";
 import jwt from "jsonwebtoken";
 import { Collection, PermissionFlagsBits, PermissionsBitField } from "discord.js";
@@ -9,6 +10,7 @@ import { Api, startApi, tokenFor } from "./helpers/api";
 import { componentsOf } from "./helpers/discord";
 import { HOUR, NOW, inHours, raidWorld } from "./helpers/raids";
 import { AchievementsModule } from "../modules/AchievementsModule";
+import { VALID_BACKGROUNDS, VALID_BADGES } from "../modules/profile";
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const pelican = require("../modules/PelicanStatusMonitor");
 
@@ -91,7 +93,7 @@ test("the dashboard combines points, open raids and the last five point changes"
   assert.deepEqual((await api.get("/members/dashboard", tokenFor("m5"))).json.dashboardPoints, 0);
 });
 
-test("the dashboard shows the five most recent raids", { todo: "MemberEndPoints dashboard has no orderBy; API_DOCS.md says most recent" }, async () => {
+test("the dashboard shows the five most recent raids", async () => {
   const w = raidWorld(Array.from({ length: 7 }, (_, i) => ({ id: i + 1, players: ["m1"] })));
   for (const raid of w.db.tables.Raids) raid.CreationTime = inHours(raid.ID);
   const { json } = await api.get("/members/dashboard", m1());
@@ -178,7 +180,7 @@ test("an exact balance is enough", async () => {
   assert.equal(w.db.tables.Points[0].TotalPoints, 0);
 });
 
-test("a hidden item can't be redeemed", { todo: "ShopEndPoints redeemItem doesn't check Reward.visible" }, async () => {
+test("a hidden item can't be redeemed", async () => {
   const w = shop(100);
   const res = await api.post("/members/redeemItem", m1(), { rewardId: 2 });
   assert.equal(res.status, 400);
@@ -411,10 +413,55 @@ test("the profile card is a PNG, also with a background and badges", async () =>
   assert.equal((await api.get("/members/profileImage", tokenFor("nobody"))).status, 500);
 });
 
-test("an unknown background or badge name doesn't break the profile card", { todo: "ProfileEndPoints saves any file name; AchievementsModule.GetProfileBlob then fails to load it" }, async () => {
+test("an unknown background or badge name doesn't break the profile card", async () => {
   profileWorld();
   await api.post("/members/setBackground", m1(), { fileName: "no-such-background" });
   assert.equal((await api.get("/members/profileImage", m1())).status, 200);
+});
+
+test("only images that exist can be saved; none or a missing field is fine", async () => {
+  const w = raidWorld();
+  const set = async (path: string, body: unknown) => {
+    const { status, text } = await api.post(`/members/${path}`, m1(), body);
+    return `${status} ${text}`;
+  };
+  for (const fileName of ["no-such", "../badges/tank", "Jungle", "badges/tank", 5, ["tank"]]) {
+    assert.equal(await set("setBackground", { fileName }), "400 Unknown background");
+    assert.equal(await set("setBadge", { slot: 1, fileName }), "400 Unknown badge");
+    assert.equal(await set("setProfileImage", { profile: { BackgroundImage: fileName } }), "400 Unknown background");
+    assert.equal(await set("setProfileImage", { profile: { Achievement5: fileName } }), "400 Unknown badge");
+  }
+  assert.equal(w.db.tables.Profile.length, 0);
+
+  assert.equal(await set("setBackground", { fileName: "tropical_islands" }), "200 true");
+  assert.equal(await set("setBadge", { slot: 1, fileName: "island" }), "200 true");
+  assert.equal(await set("setProfileImage", { profile: { Achievement1: null, Achievement2: "" } }), "200 ok");
+  assert.deepEqual([w.db.tables.Profile[0].BackgroundImage, w.db.tables.Profile[0].Achievement1], ["tropical_islands", null]);
+  assert.equal(await set("setBackground", { fileName: null }), "200 true");
+  assert.equal(w.db.tables.Profile[0].BackgroundImage, null);
+});
+
+test("the allowed badges and backgrounds are exactly the image files", () => {
+  const images = (folder: string) => readdirSync(folder).filter((f) => f.endsWith(".png")).map((f) => f.slice(0, -4)).sort();
+  assert.deepEqual([...VALID_BADGES].sort(), images("assets/badges"));
+  assert.deepEqual([...VALID_BACKGROUNDS].sort(), images("assets"));
+});
+
+test("a profile saved with names that have no image keeps its other images and can still be changed", async () => {
+  const w = profileWorld();
+  const profile = w.db.add("Profile", { userid: "m1", BackgroundImage: "gone", Achievement1: "gone", Achievement2: "party5", Achievement3: "" });
+  const card = async () => {
+    const res = await api.get("/members/profileImage", m1());
+    assert.equal(res.status, 200);
+    return res.text;
+  };
+  const withOldNames = await card();
+  Object.assign(profile, { BackgroundImage: null, Achievement1: null, Achievement3: null });
+  assert.equal(withOldNames, await card());
+  Object.assign(profile, { Achievement2: null });
+  assert.notEqual(withOldNames, await card());
+  Object.assign(profile, { BackgroundImage: "gone" });
+  assert.equal((await api.post("/members/setBadge", m1(), { slot: 1, fileName: "raid5" })).status, 200);
 });
 
 test("GET /profileTester is for admins outside production", async () => {

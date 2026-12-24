@@ -1,57 +1,9 @@
 import type { Express } from "express";
 import { authenticateAdmin, authenticateToken, jsonify, authUser } from "./Helpers";
-import Rank from "../profile";
+import Rank, { VALID_BACKGROUNDS, VALID_BADGES } from "../profile";
 import { createLogger } from "../../utils/logger";
 
 const log = createLogger("ProfileEndPoints");
-
-// Allowlists for the /profileTester dev endpoint. These mirror the files that
-// actually exist under assets/, so query params can't be used to read arbitrary
-// files from disk (path traversal). Keep these in sync when badges/backgrounds
-// are added or removed.
-const VALID_BADGES = new Set([
-  "admiral",
-  "arma5",
-  "crusader",
-  "island",
-  "microphone",
-  "party5",
-  "raid5",
-  "refReg1",
-  "rocket",
-  "spark5",
-  "ship",
-  "silk_road",
-  "sold",
-  "spanish_conquistador",
-  "submarine",
-  "tank",
-]);
-
-const VALID_BACKGROUNDS = new Set([
-  "alpine_tundra",
-  "arctic1",
-  "arctic2",
-  "bayou",
-  "bayou2",
-  "city",
-  "crusaders_marching_to_jerusalem",
-  "desert",
-  "jungle",
-  "kingdom",
-  "lake",
-  "messerschmitt",
-  "roman_horses",
-  "roman_soldiers",
-  "savanna",
-  "space",
-  "spaceship",
-  "spitfire",
-  "submarine",
-  "tank",
-  "tropical_islands",
-  "volcano",
-]);
 
 // Loose hex color validation: #RGB, #RGBA, #RRGGBB, or #RRGGBBAA. Used for the
 // color query params on /profileTester so an attacker can't smuggle arbitrary
@@ -60,6 +12,11 @@ const HEX_COLOR = /^#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 
 function safeColor(value: unknown, fallback: string): string {
   return typeof value === "string" && HEX_COLOR.test(value) ? value : fallback;
+}
+
+/** Null and "" mean none, and a missing field leaves the setting as it is. */
+function isValidImage(name: unknown, valid: Set<string>): boolean {
+  return name == null || name === "" || (typeof name === "string" && valid.has(name));
 }
 
 export function profileEndPoints(app: Express) {
@@ -128,6 +85,9 @@ export function profileEndPoints(app: Express) {
       const user = authUser(req);
       const { profile } = req.body;
       if (!profile) return res.status(400).send("No profile data");
+      if (!isValidImage(profile.BackgroundImage, VALID_BACKGROUNDS)) return res.status(400).send("Unknown background");
+      const badges = [profile.Achievement1, profile.Achievement2, profile.Achievement3, profile.Achievement4, profile.Achievement5];
+      if (!badges.every((badge) => isValidImage(badge, VALID_BADGES))) return res.status(400).send("Unknown badge");
       // @ts-ignore
       global.client.prisma.profile
         .upsert({
@@ -168,6 +128,7 @@ export function profileEndPoints(app: Express) {
     const user = authUser(req);
     const body = req.body;
     if (!body) return res.status(400).send("No profile data");
+    if (!isValidImage(body.fileName, VALID_BACKGROUNDS)) return res.status(400).send("Unknown background");
     // @ts-ignore
     global.client.prisma.profile
       .upsert({
@@ -188,6 +149,7 @@ export function profileEndPoints(app: Express) {
     const user = authUser(req);
     const body = req.body;
     if (!body) return res.status(400).send("No profile data");
+    if (!isValidImage(body.fileName, VALID_BADGES)) return res.status(400).send("Unknown badge");
 
     let slot = body.slot;
     let badge = body.fileName == "" ? null : body.fileName;

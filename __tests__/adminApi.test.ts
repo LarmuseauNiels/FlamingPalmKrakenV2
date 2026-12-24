@@ -55,7 +55,7 @@ test("a reward that fails halfway can be given again", async () => {
   assert.equal(points()[0][1], 50);
 });
 
-test("two admins rewarding at once pay once", { todo: "AdminEndPoints reward-* checks first and then updates without a condition" }, async () => {
+test("two admins rewarding at once pay once", async () => {
   for (const [kind, column, amount] of [["reward-regular", "RegularRewarded", 50], ["reward-member", "MemberRewarded", 100]] as const) {
     const { w, act, points } = referral({ IsValid: NOW });
     // The other admin's reward lands right after this request checked that there was none.

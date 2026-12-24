@@ -38,6 +38,7 @@ export function memberEndPoints(app: Express) {
       const raids = await global.client.prisma.raids.findMany({
         include: { RaidAttendees: true },
         where: { Status: { equals: 1 } },
+        orderBy: { CreationTime: "desc" },
         take: 5,
       });
 

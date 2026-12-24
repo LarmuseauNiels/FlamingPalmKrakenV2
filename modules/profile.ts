@@ -1,6 +1,55 @@
 import * as Canvas from "@napi-rs/canvas";
 import { SKRSContext2D as CanvasRenderingContext2D } from "@napi-rs/canvas";
 
+// ─── Images ──────────────────────────────────────────────────────────────────
+
+// The badges and backgrounds a profile can use: the files in assets/badges/ and
+// assets/. Only these are saved and drawn, so a name can't break the card or
+// read another file. Keep them in sync when images are added or removed.
+export const VALID_BADGES = new Set([
+  "admiral",
+  "arma5",
+  "crusader",
+  "island",
+  "microphone",
+  "party5",
+  "raid5",
+  "refReg1",
+  "rocket",
+  "spark5",
+  "ship",
+  "silk_road",
+  "sold",
+  "spanish_conquistador",
+  "submarine",
+  "tank",
+]);
+
+export const VALID_BACKGROUNDS = new Set([
+  "alpine_tundra",
+  "arctic1",
+  "arctic2",
+  "bayou",
+  "bayou2",
+  "city",
+  "crusaders_marching_to_jerusalem",
+  "desert",
+  "jungle",
+  "kingdom",
+  "lake",
+  "messerschmitt",
+  "roman_horses",
+  "roman_soldiers",
+  "savanna",
+  "space",
+  "spaceship",
+  "spitfire",
+  "submarine",
+  "tank",
+  "tropical_islands",
+  "volcano",
+]);
+
 // ─── Types ───────────────────────────────────────────────────────────────────
 
 type StatusType = "online" | "idle" | "dnd" | "offline" | "streaming";

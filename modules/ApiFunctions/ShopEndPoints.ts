@@ -88,7 +88,7 @@ export function shopEndPoints(app: Express) {
     try {
       redeemed = await global.client.prisma.$transaction(async (tx) => {
         const rewardItem = await tx.rewardItem.findFirst({
-          where: { RewardID: rewardId, RedeemedBy: { equals: "" } },
+          where: { RewardID: rewardId, RedeemedBy: { equals: "" }, Reward: { visible: true } },
           orderBy: { RewardItemID: "asc" },
           include: { Reward: true },
         });

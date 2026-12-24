@@ -193,8 +193,9 @@ recent point history, and upcoming raids they can join.
 }
 ```
 
-Raids are filtered to `Status = 1` (active), limited to the 5 most recent.
-Point history is the 5 most recent entries for the current user.
+Raids are filtered to `Status = 1` (active), limited to the 5 most recently
+created, newest first. Point history is the 5 most recent entries for the current
+user; the bot itself adds none (see [PointHistory](#pointhistory)).
 
 ---
 
@@ -495,6 +496,8 @@ Returns the authenticated user's current point balance.
 #### `GET /members/pointHistory`
 
 Returns the full point history for the authenticated user, most recent first.
+Purchases, achievements and referral rewards are not in it: the bot adds no
+entries itself (see [PointHistory](#pointhistory)).
 
 - **Auth:** Required
 - **Response:** `PointHistoryItem[]`
@@ -540,7 +543,7 @@ when the item is not on sale, or the original price when a sale is active.
 #### `POST /members/redeemItem`
 
 Redeems one unit of a shop item for the authenticated user. Deducts the item's
-price from the user's point balance. Also sends a purchase notification to a
+price from the user's point balance (`Points` only, no `PointHistory` entry). Also sends a purchase notification to a
 Discord channel.
 
 - **Auth:** Required
@@ -566,7 +569,7 @@ Discord channel.
 
 - **Error responses:**
   - `400 No rewardId` — missing body field, or not a positive integer
-  - `400 No items left` — out of stock
+  - `400 No items left` — out of stock, hidden from the shop, or an unknown item
   - `400 No points account found` — the member has no `Points` row
   - `400 You are blocked from redeeming items` — user is blocked
   - `400 Not enough points` — insufficient balance
@@ -605,10 +608,10 @@ call.
 {
   "profile": {
     "StatusColor": "#FF0000",
-    "BackgroundImage": "forest",
+    "BackgroundImage": "jungle",
     "ProgressBarColor": "#00FF00",
-    "Achievement1": "badge-slug-1",
-    "Achievement2": "badge-slug-2",
+    "Achievement1": "party5",
+    "Achievement2": "raid5",
     "Achievement3": null,
     "Achievement4": null,
     "Achievement5": null
@@ -618,9 +621,14 @@ call.
 
 All fields are optional strings/null. `BackgroundImage` is a filename stem
 (without extension) of an asset in `assets/`. Badge fields are filename stems
-under `assets/badges/`. Set to `null` to clear a slot.
+under `assets/badges/`. Set to `null` to clear a slot. The allowed names are
+`VALID_BACKGROUNDS` and `VALID_BADGES` in `modules/profile.ts`.
 
 - **Response:** `"ok"` (plain text)
+- **Error responses:** nothing is saved
+  - `400 No profile data` — missing `profile`
+  - `400 Unknown background`
+  - `400 Unknown badge`
 
 ---
 
@@ -632,10 +640,13 @@ Updates only the background image for the authenticated user's profile.
 - **Body:**
 
 ```json
-{ "fileName": "forest" }
+{ "fileName": "jungle" }
 ```
 
+Send `"fileName": null` for no background image.
+
 - **Response:** `true`
+- **Error responses:** `400 Unknown background` — not in `VALID_BACKGROUNDS`
 
 ---
 
@@ -647,32 +658,26 @@ Updates a single badge slot on the authenticated user's profile.
 - **Body:**
 
 ```json
-{ "slot": 1, "fileName": "achievement-slug" }
+{ "slot": 1, "fileName": "party5" }
 ```
 
 Valid `slot` values: `1` – `5`. Send `"fileName": ""` to clear the slot.
 
 - **Response:** `true`
+- **Error responses:** `400 Unknown badge` — not in `VALID_BADGES`
 
 ---
 
 #### `GET /members/getLevel`
 
-Returns the authenticated user's current XP level object.
+Returns the authenticated user's current level, `Math.floor(0.2 * sqrt(XP))`.
 
 - **Auth:** Required
-- **Response:** Level object (shape determined by `AchievementsModule.getLevel`)
+- **Response:** `number`
 
 ```json
-{
-  "level": 12,
-  "currentXP": 340,
-  "requiredXP": 500,
-  "totalXP": 9845
-}
+12
 ```
-
-_(Exact field names may vary; treat this as indicative.)_
 
 - **Error responses:** `404 Member not found` — no `Members` row for the caller
 
@@ -691,7 +696,7 @@ Each badge unlocks after more than 5 grants of its achievement: `party5`
 `arma5` (ID 16), `raid5` (ID 18) and `refReg1` (ID 11).
 
 ```json
-["badge-veteran", "badge-raider", "badge-supporter"]
+["party5", "raid5"]
 ```
 
 - **Error responses:** `404 Member not found` — no `Members` row for the caller
@@ -773,7 +778,7 @@ Returns high-level dashboard summary counts for the admin panel.
 | Field | Description |
 |-------|-------------|
 | `totalMembers` | Total `Members` rows |
-| `totalPointsAwarded` | Sum of all positive `PointHistory.points` entries |
+| `totalPointsAwarded` | Sum of all positive `PointHistory.points` entries; the bot adds none, so points it awards are not counted |
 | `activeShopItems` | `Reward` rows that are visible and have at least one unredeemed item |
 | `totalRedemptions` | Total `RewardItem` rows that have been redeemed |
 
@@ -1002,9 +1007,9 @@ Marks a referral as valid by setting its `IsValid` timestamp to now.
 #### `POST /admin/referrals/:userId/:referrerId/reward-regular`
 
 Awards **50 points** to the **referrer** as their regular referral reward.
-Atomically updates `Points`, creates a `PointHistory` entry, and marks
-`RegularRewarded` on the referral record. Requires the referral to already
-be validated.
+Atomically updates `Points` for the referrer and marks `RegularRewarded` on the
+referral record, so it is paid once even when requested twice at the same moment.
+Creates no `PointHistory` entry. Requires the referral to already be validated.
 
 - **Auth:** Admin required
 - **Path parameters:** `userId` — referred member's Discord ID; `referrerId` — referrer's Discord ID
@@ -1021,7 +1026,7 @@ be validated.
 
 Awards **100 points** to the **referrer** as their member reward. Atomically
 updates `Points` for the referrer and marks `MemberRewarded` on the referral
-record. Requires the referral to already be validated.
+record, once, like the regular reward. Creates no `PointHistory` entry. Requires the referral to already be validated.
 
 - **Auth:** Admin required
 - **Path parameters:** `userId` — referred member's Discord ID; `referrerId` — referrer's Discord ID
@@ -1325,7 +1330,8 @@ Current point balance per member.
 
 ### PointHistory
 
-Audit log of every point transaction.
+Log of point changes. The bot only reads it: achievements, purchases and referral
+rewards change `Points` (balance and `lastComment`) without adding a row here.
 
 | Field | Type | Notes |
 |-------|------|-------|

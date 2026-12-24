@@ -1,5 +1,5 @@
 import { AttachmentBuilder, Collection, GuildMember, User } from "discord.js";
-import Rank from "./profile";
+import Rank, { VALID_BACKGROUNDS, VALID_BADGES } from "./profile";
 import { ChannelUpdates } from "./ChannelUpdates";
 import type * as Prisma from "@prisma/client";
 import { baseEmbed, palmPoints, safeText } from "../utils/embedTheme";
@@ -205,38 +205,20 @@ FROM (
       .setProgressBar(member?.Profile?.ProgressBarColor ?? "#FF0000", "COLOR")
       .setBackground("COLOR", "#2b2f35")
       .setAchievements([]);
-    if (member?.Profile?.BackgroundImage != null) {
-      rank.setBackground(
-        "IMAGE",
-        "assets/" + member.Profile.BackgroundImage + ".png"
-      );
+    // Names saved before they were checked may have no image: leave those out.
+    const profile = member.Profile;
+    if (profile?.BackgroundImage && VALID_BACKGROUNDS.has(profile.BackgroundImage)) {
+      rank.setBackground("IMAGE", `assets/${profile.BackgroundImage}.png`);
     }
-    let achievements = [];
-    if (member?.Profile?.Achievement1 != null) {
-      achievements.push({
-        imagePath: "assets/badges/" + member.Profile.Achievement1 + ".png",
-      });
-    }
-    if (member?.Profile?.Achievement2 != null) {
-      achievements.push({
-        imagePath: "assets/badges/" + member.Profile.Achievement2 + ".png",
-      });
-    }
-    if (member?.Profile?.Achievement3 != null) {
-      achievements.push({
-        imagePath: "assets/badges/" + member.Profile.Achievement3 + ".png",
-      });
-    }
-    if (member?.Profile?.Achievement4 != null) {
-      achievements.push({
-        imagePath: "assets/badges/" + member.Profile.Achievement4 + ".png",
-      });
-    }
-    if (member?.Profile?.Achievement5 != null) {
-      achievements.push({
-        imagePath: "assets/badges/" + member.Profile.Achievement5 + ".png",
-      });
-    }
+    const achievements = [
+      profile?.Achievement1,
+      profile?.Achievement2,
+      profile?.Achievement3,
+      profile?.Achievement4,
+      profile?.Achievement5,
+    ]
+      .filter((badge) => badge && VALID_BADGES.has(badge))
+      .map((badge) => ({ imagePath: `assets/badges/${badge}.png` }));
     rank.setOverlay("#2b2f35", 0.4).setAchievements(achievements);
 
     return await rank.build();
