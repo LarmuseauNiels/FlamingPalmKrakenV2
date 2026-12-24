@@ -72,7 +72,7 @@ export function loadDiscordIds(env: NodeJS.ProcessEnv = process.env) {
   return {
     /** Bot log channel (client.log). */
     logChannel: envSnowflake("LOG_CHANNEL_ID", "1126413976155205713", env),
-    /** Raid sign-up list / islander updates (client.updateChannel). */
+    /** Raid sign-up list (client.updateChannel). */
     updateChannel: envSnowflake("UPDATE_CHANNEL_ID", "1194590523277725716", env),
     /** Looking-for-group channel: raid announcements (client.lfg). */
     lfgChannel: envSnowflake("LFG_CHANNEL_ID", "1221531160568659968", env),

@@ -1,4 +1,4 @@
-import { ChannelUpdates } from "../islander/ChannelUpdates";
+import { ChannelUpdates } from "./ChannelUpdates";
 import { RaidEmbeds } from "./RaidEmbeds";
 import { RaidScheduler } from "./RaidScheduler";
 import { createLogger } from "../utils/logger";
@@ -15,7 +15,7 @@ export type JoinOutcome =
   | "already"
   /** Picking a time: only invited members can still join. */
   | "inviteOnly"
-  /** Booked, over or not started yet (custom raids). */
+  /** Booked or over. */
   | "closed"
   | "notFound";
 

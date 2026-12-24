@@ -6,7 +6,7 @@
  */
 import "./helpers/env";
 import { ADMIN_ID } from "./helpers/env";
-import { after, before, beforeEach, describe, mock, test } from "node:test";
+import { after, before, beforeEach, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import type { PrismaClient } from "@prisma/client";
 import { Api, adminToken, startApi, tokenFor } from "./helpers/api";
@@ -19,7 +19,6 @@ import { RaidScheduler } from "../modules/RaidScheduler";
 import { RaidInvites } from "../modules/RaidInvites";
 import { runStatsRetention } from "../modules/StatsRetention";
 import { lastSeenInVoice, voiceActivityThisYear, voiceHoursByDay } from "../modules/VoiceActivity";
-import { IslanderModule } from "../islander/IslanderModule";
 import RaidVoteHandler from "../interactionHandlers/selects/raidVote";
 
 test("the database suite refuses anything that could be a real database", () => {
@@ -50,7 +49,6 @@ describe("against a real database", { skip: url ? false : "TEST_DATABASE_URL is 
     await prisma?.$disconnect();
   });
   beforeEach(async () => {
-    mock.restoreAll();
     await emptyDatabase(prisma);
     discord = install(createFakeClient(Object.fromEntries(MEMBERS.map((id) => [id, { name: `Player ${id}` }])), { client: prisma } as any));
     await prisma.members.createMany({ data: [...MEMBERS, ADMIN_ID].map((ID) => ({ ID, DisplayName: ID })) });
@@ -293,68 +291,5 @@ describe("against a real database", { skip: url ? false : "TEST_DATABASE_URL is 
     assert.equal(await streak("m1"), 3);
     assert.equal(await streak("m2"), 1);
     assert.equal(await streak("m3"), 0);
-  });
-
-  // --- Islander ------------------------------------------------------------------------------
-
-  async function island(id: string, data = {}) {
-    (IslanderModule as any).buildingIdByKey = null;
-    mock.method(IslanderModule, "scheduleBuildComplete", () => {});
-    await IslanderModule.prepare(id);
-    await prisma.i_Island.update({ where: { ID: id }, data });
-  }
-
-  test("an island opened twice at once is created once", async () => {
-    (IslanderModule as any).buildingIdByKey = null;
-    await IslanderModule.ensureDefinitions();
-    const views = await all(5, () => IslanderModule.prepare("m1"));
-    assert.ok(views.every((v) => v.ID === "m1"));
-    assert.equal(await prisma.i_Island.count(), 1);
-    assert.ok(IslanderModule.townCenterLevel(await IslanderModule.fetch("m1")) === 1);
-  });
-
-  const currency = async (id: string) => (await prisma.i_Island.findUnique({ where: { ID: id } }))!.Currency;
-
-  test("two rushes at once charge once", { todo: "IslanderModule.rush only checks the Currency, not that the build is still running" }, async () => {
-    const rich = { Wood: 400, Stone: 400, Food: 400, Currency: 1000 };
-    for (const id of ["m1", "m2"]) {
-      await island(id, rich);
-      assert.ok((await IslanderModule.startUpgrade(id, "towncenter")).ok);
-    }
-    await IslanderModule.rush("m2");
-    const price = 1000 - (await currency("m2"));
-    assert.ok(price > 0);
-    await all(3, () => IslanderModule.rush("m1"));
-    assert.equal(1000 - (await currency("m1")), price);
-  });
-
-  test("starting two builds at once starts one", { todo: "IslanderModule.startBuild checks for a running build before it spends, without a lock" }, async () => {
-    await island("m1", { Wood: 400, Stone: 400, Food: 400 });
-    const [a, b] = IslanderModule.buildableLines(await IslanderModule.fetch("m1"));
-    await Promise.allSettled([a, b].map((line) => IslanderModule.startBuild("m1", line.key)));
-    assert.equal(await prisma.i_Building_Island.count({ where: { IslandID: "m1", upgradeReady: { not: null } } }), 1);
-  });
-
-  test("clicking a build twice pays for it once", { todo: "IslanderModule.startBuild spends, then fails to create the building, without a transaction" }, async () => {
-    const stock = { Wood: 400, Stone: 400, Food: 400 };
-    await island("m1", stock);
-    await island("m2", stock);
-    const [line] = IslanderModule.buildableLines(await IslanderModule.fetch("m1"));
-    const spent = async (id: string) => 400 - (await prisma.i_Island.findUnique({ where: { ID: id } }))!.Wood;
-    assert.ok((await IslanderModule.startBuild("m2", line.key)).ok);
-    await Promise.allSettled([1, 2].map(() => IslanderModule.startBuild("m1", line.key)));
-    assert.ok((await spent("m2")) > 0);
-    assert.equal(await spent("m1"), await spent("m2"));
-  });
-
-  test("an island can't spend wood it doesn't have by clicking two things at once", async () => {
-    await island("m2", { Wood: 400, Stone: 400, Food: 400 });
-    const [a, b] = IslanderModule.buildableLines(await IslanderModule.fetch("m2"));
-    await IslanderModule.startBuild("m2", a.key);
-    const price = 400 - (await prisma.i_Island.findUnique({ where: { ID: "m2" } }))!.Wood;
-    await island("m1", { Wood: price, Stone: 400, Food: 400 });
-    await Promise.allSettled([a, b].map((line) => IslanderModule.startBuild("m1", line.key)));
-    const { Wood } = (await prisma.i_Island.findUnique({ where: { ID: "m1" } }))!;
-    assert.ok(Wood >= 0 && Wood < price, `${Wood} left of ${price}`);
   });
 });

@@ -67,7 +67,7 @@ test("commands that hand out or remove things are for administrators", () => {
   const all = [...client.commands.values(), ...client.contextMenus.values()].map((h) => (h.data as any).toJSON());
   const restricted = all.filter((c) => c.default_member_permissions === DENIED_IN_DISCORD).map((c) => c.name);
   assert.deepEqual(
-    ["admin", "event-summary", "give-achievement", "give-event", "info", "island-reload", "raid-resend", "remove"]
+    ["admin", "event-summary", "give-achievement", "give-event", "info", "raid-resend", "remove"]
       .filter((name) => !restricted.includes(name)),
     []
   );
@@ -274,58 +274,12 @@ test("a typed time is read in the member's timezone and added to the vote", asyn
   assert.equal(w.options().length, 3);
 });
 
-// --- custom raids ------------------------------------------------------------------
-
-test("/cr-create makes a custom raid that takes people and times by hand, then schedules", async () => {
-  const w = world();
-  const cmd = (commandName: string, options: any, user = "m1") => send("command", { user, commandName, options });
-  await cmd("cr-create", { title: "Private", "min-attendees": 2 });
-  const { ID } = w.db.tables.Raids[0];
-  assert.equal(w.raid(ID)!.Status, 5);
-  const add = (id: string, by = "m1") => cmd("cr-add-attendee", { raid: ID, attendee: w.client.users.cache.get(id) }, by);
-
-  assert.match((await add("m2", "m3")).shown(), /only add people to a custom raid you created/);
-  assert.match((await add("m1")).shown(), /Successfully added Player1/);
-  assert.match((await cmd("cr-schedule", { raid: ID })).shown(), /at least 2 attendees/);
-  await add("m2");
-  assert.match((await add("m2")).shown(), /already in raid/);
-  assert.match((await cmd("cr-schedule", { raid: ID })).shown(), /at least 1 scheduling option/);
-
-  const time = { raid: ID, month: 7, day: 1, hour: 20, minute: 30, timezone: "Europe/Brussels" };
-  await cmd("cr-add-schedule", time);
-  assert.deepEqual(w.options(ID).map((o) => o.Timestamp), [new Date("2026-07-01T18:30:00Z")]);
-  assert.match((await cmd("cr-add-schedule", { ...time, month: 6, day: 31 })).shown(), /not a valid date/);
-  assert.match((await cmd("cr-add-schedule", { ...time, month: 6, day: 1 })).shown(), /in the past/);
-  await cmd("cr-add-schedule", { ...time, month: 2 });
-  assert.deepEqual(w.options(ID).slice(-1)[0].Timestamp, new Date("2027-02-01T19:30:00Z"), "a month that has passed means next year");
-
-  assert.match((await cmd("cr-schedule", { raid: ID })).shown(), /Successfully started scheduling/);
-  assert.equal(w.raid(ID)!.Status, 2);
-  assert.equal(w.dmsTo("m1").length, 1);
-  assert.equal(w.dmsTo("m2").length, 1);
-  assert.match((await cmd("cr-schedule", { raid: ID })).shown(), /not in the correct status/);
-  assert.match((await cmd("cr-info", { raid: ID })).shown(), /Private/);
-  assert.match((await cmd("cr-info", { raid: 99 })).shown(), /not found/);
-});
-
-test("only the creator can change a custom raid", { todo: "cr-add-schedule and cr-schedule take any raid number from anyone" }, async () => {
-  const w = world([{ status: 5, min: 2, players: ["m1", "m2"], options: [{ id: 1, at: inHours(24) }] }]);
-  const options = { raid: 7, month: 7, day: 1, hour: 20, minute: 0, timezone: "Europe/Brussels" };
-  await send("command", { user: "m8", commandName: "cr-add-schedule", options });
-  assert.equal(w.options().length, 1);
-  await send("command", { user: "m8", commandName: "cr-schedule", options });
-  assert.equal(w.raid()!.Status, 5);
-});
-
 test("raid autocomplete offers only raids the member can act on", async () => {
   world([
-    { id: 1, title: "Mine", status: 5, players: ["m1"] },
-    { id: 2, title: "Theirs", status: 5, players: ["m2"] },
     { id: 3, title: "Joined", players: ["m2", "m1"] },
     { id: 4, title: "Not joined", players: ["m2"] },
   ]);
   const options = async (commandName: string) => (await send("autocomplete", { user: "m1", commandName })).choices.map((c: any) => c.value);
-  assert.deepEqual(await options("cr-add-attendee"), [1]);
   assert.deepEqual(await options("raid-invite"), [3]);
 });
 

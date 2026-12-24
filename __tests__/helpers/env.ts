@@ -11,7 +11,7 @@ export const ADMIN_ID = "900000000000000001";
 export const JWT_SECRET = "test-secret";
 
 for (const name of Object.keys(process.env)) {
-  if (/^(ACTIVITY_|PELICAN_|OLLAMA_|GOOGLE_|ISLANDER_|YTDLP_|RAID_|STATS_|DATABASE_URL|TOKEN$|OAUTHSECRET|CORS_|VS_|BUGSNAG|.*_CHANNEL_ID$)/.test(name)) {
+  if (/^(ACTIVITY_|PELICAN_|OLLAMA_|GOOGLE_|YTDLP_|RAID_|STATS_|DATABASE_URL|TOKEN$|OAUTHSECRET|CORS_|VS_|BUGSNAG|.*_CHANNEL_ID$)/.test(name)) {
     delete process.env[name];
   }
 }

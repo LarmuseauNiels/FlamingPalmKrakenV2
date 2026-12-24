@@ -113,7 +113,7 @@ the `.discordsays.com` host.
   through Discord's proxy, which serves them from the API's own origin.
 - **No `rpc.activities.write` scope**, so no `setActivity()` presence ("Shopping
   in the store" in the member list). Adding it means a second scope on the
-  consent screen — worth it for Islander, not for a storefront.
+  consent screen, which a storefront doesn't justify.
 - **Raid board is live by polling, not by SDK presence.** The Raids tab re-reads
   `GET /members/raids/:id/board` every 4s while it is on screen. It doesn't use
   `getInstanceConnectedParticipants` yet, so it can't highlight who is in the

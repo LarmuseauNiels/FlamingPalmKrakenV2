@@ -1,6 +1,6 @@
 import { AttachmentBuilder, Collection, GuildMember, User } from "discord.js";
 import Rank from "./profile";
-import { ChannelUpdates } from "../islander/ChannelUpdates";
+import { ChannelUpdates } from "./ChannelUpdates";
 import type * as Prisma from "@prisma/client";
 import { baseEmbed, palmPoints, safeText } from "../utils/embedTheme";
 import { DISCORD_IDS } from "../utils/config";

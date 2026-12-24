@@ -1,5 +1,5 @@
 import { MessageCreateOptions } from "discord.js";
-import { RaidModule } from "../modules/RaidModule";
+import { RaidModule } from "./RaidModule";
 import { createLogger } from "../utils/logger";
 
 const log = createLogger("ChannelUpdates");

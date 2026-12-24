@@ -83,7 +83,7 @@ A Discord bot for the FlamingPalm gaming community, providing raid scheduling, a
    | Variable | Purpose |
    |---|---|
    | `LOG_CHANNEL_ID` | Bot log channel (`client.log`) (optional, default `1126413976155205713`) |
-   | `UPDATE_CHANNEL_ID` | Raid sign-up list and Islander updates (`client.updateChannel`) (optional, default `1194590523277725716`) |
+   | `UPDATE_CHANNEL_ID` | Raid sign-up list and member updates (`client.updateChannel`) (optional, default `1194590523277725716`) |
    | `LFG_CHANNEL_ID` | Looking-for-group channel: raid scheduling/confirmation posts (`client.lfg`) (optional, default `1221531160568659968`) |
    | `ANNOUNCEMENTS_CHANNEL_ID` | "Starting in 30 min" event announcements (optional, default `1128266086119374848`) |
    | `PURCHASES_CHANNEL_ID` | Shop purchases posted for admins (optional, default `1128264366182125664`) |
@@ -135,9 +135,9 @@ FlamingPalmKrakenV2/
 │   └── OllamaAI.ts           # Ollama AI wrapper with tool-calling
 ├── events/                   # Discord.js event handlers
 ├── interactionHandlers/
-│   ├── commands/             # 23 slash command handlers
-│   ├── buttons/              # 5 button interaction handlers
-│   ├── selects/              # 1 select menu handler
+│   ├── commands/             # 21 slash command handlers
+│   ├── buttons/              # 12 button interaction handlers
+│   ├── selects/              # 4 select menu handlers
 │   ├── contextmenus/         # 3 right-click context menu handlers
 │   └── disabledCommands/     # Archived/disabled commands (not loaded)
 ├── modules/
@@ -148,12 +148,10 @@ FlamingPalmKrakenV2/
 │   ├── WebApi.ts             # Express server and OAuth
 │   ├── PelicanStatusMonitor.ts # Pelican panel game server monitoring
 │   ├── VintageStoryStatus.ts # Vintage Story server monitoring
-│   ├── NotificationLevels.ts # User notification preferences
+│   ├── ChannelUpdates.ts     # Update-channel helper (profile/raid messages)
 │   ├── statistics.ts         # Cron-based stat collection
 │   ├── profile.js            # Profile image generation (legacy JS)
 │   └── ApiFunctions/         # Route handlers by domain
-├── islander/
-│   └── ChannelUpdates.ts     # Island game mechanics module
 ├── utils/
 │   └── logger.ts             # Colored logger with Bugsnag integration
 ├── assets/                   # Images and badge files

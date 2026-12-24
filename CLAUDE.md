@@ -29,7 +29,7 @@ FlamingPalmKrakenV2/
 ├── captain-definition        # CapRover Docker config (port 80, node:24-alpine)
 ├── tsconfig.json             # TypeScript config (ES2020, Node16, strict)
 ├── prisma/
-│   ├── schema.prisma         # MySQL schema (31 models)
+│   ├── schema.prisma         # MySQL schema (24 models)
 │   └── migrations/           # Prisma migration history
 ├── components/
 │   ├── FpgClient.ts          # Extended Discord.js Client — core hub class
@@ -44,9 +44,9 @@ FlamingPalmKrakenV2/
 │   └── AiConversationStore.ts # Persists AI conversations + pending Confirm buttons (AiConversation table)
 ├── events/                   # Discord.js event handlers (10 files)
 ├── interactionHandlers/
-│   ├── commands/             # 28 slash command handlers
-│   ├── buttons/              # 13 button interaction handlers
-│   ├── selects/              # 5 select menu handlers
+│   ├── commands/             # 21 slash command handlers
+│   ├── buttons/              # 12 button interaction handlers
+│   ├── selects/              # 4 select menu handlers
 │   ├── contextmenus/         # 3 right-click context menu handlers
 │   └── disabledCommands/     # Archived/disabled commands, e.g. SecretSanta (not loaded, excluded from tsc)
 ├── activity/                 # Discord Activity SPA (Vite + TS) — see docs/ACTIVITY_SETUP.md
@@ -62,7 +62,7 @@ FlamingPalmKrakenV2/
 │   ├── VintageStoryStatus.ts # Vintage Story server status monitoring
 │   ├── PelicanStatusMonitor.ts # Pelican panel game server monitoring
 │   ├── ValheimPlayerLog.ts   # Valheim online-player tracking from the Pelican console websocket
-│   ├── NotificationLevels.ts # User notification preferences
+│   ├── ChannelUpdates.ts     # Update-channel helper (profile/raid messages)
 │   ├── SparkReminder.ts      # Weekly DM reminder to admins about Saturday Spark points
 │   ├── RaidReminders.ts      # "Raid starts soon" DM to attendees (cron, once per raid)
 │   ├── TimezonePrompt.ts     # One-click timezone picker (locale-hinted select menu)
@@ -88,15 +88,6 @@ FlamingPalmKrakenV2/
 ├── interfaces/
 │   ├── IHandler.ts           # Interface for all interaction handlers
 │   └── IEvent.ts             # Interface for all event handlers
-├── islander/                 # "Islander" island-building game (see docs/ISLANDER_DESIGN.md)
-│   ├── IslanderModule.ts     # Core: island lifecycle, lazy accrual, build/upgrade/train
-│   ├── CombatModule.ts       # PvP raid resolution + scouting
-│   ├── IslanderSeed.ts       # Seeds i_Building/i_BuildingLevel/i_Unit from balance data
-│   ├── IslanderView.ts       # Builds the /island message payload (embed+image+buttons)
-│   ├── IslanderImage.ts      # @napi-rs/canvas island renderer
-│   ├── IslanderEmbeds.ts     # Island status embeds
-│   ├── ChannelUpdates.ts     # Generic update-channel helper (profile/raid messages)
-│   └── data/balance.ts       # Game balance constants (mirrors docs/ISLANDER_BALANCE.md)
 ├── utils/
 │   ├── logger.ts             # Color-coded logger with Bugsnag integration
 │   ├── embedTheme.ts         # Shared embed look: colours by meaning, baseEmbed(), progress bars, safe truncation
@@ -190,8 +181,6 @@ const raids = await global.client.prisma.raids.findMany(...);
 | `GOOGLE_CALENDAR_ID` | Google Calendar that confirmed raids are added to — the "Flaming Palm" calendar is `3k8144vff7vu2rt7bh3redcn4c@group.calendar.google.com` (optional; off when unset) |
 | `STATS_RETENTION_DAYS` | Days raw `VoiceConnected` rows (and the old `Presence` rows, no longer written) are kept before the daily job deletes them (optional, default 400, min 30). Voice history is rolled up per day into `VoiceDailyActivity` first, so last seen, the info chart and the year overview keep all of it; only `/give-event`'s hour-precise lookup is limited to this window |
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | Service account JSON key, **base64-encoded** (raw also accepted). Share the calendar with the account's `client_email` with "Make changes to events" (optional; off when unset) |
-| `ISLANDER_AWARD_POINTS` | `true` to award community Points for Islander milestones (optional, default off) |
-| `ISLANDER_POINTS_EXCHANGE` | `true` to enable the Points→island-Currency exchange button (optional, default off) |
 | `YTDLP_PATH` / `FFMPEG_PATH` | Music player binaries (optional, default `yt-dlp` / `ffmpeg` on `PATH`) |
 | `YTDLP_COOKIES` | YouTube cookies.txt (Netscape format) for yt-dlp, **base64-encoded** (raw also accepted). Needed on datacenter IPs, see "YouTube bot check" below (optional) |
 | `YTDLP_COOKIES_FILE` | Path to a cookies.txt instead of `YTDLP_COOKIES`, e.g. on a CapRover persistent directory (optional) |
@@ -203,7 +192,7 @@ Discord channel/user IDs (all optional; the defaults are the FlamingPalm server'
 | Variable | Purpose |
 |---|---|
 | `LOG_CHANNEL_ID` | Bot log channel (`client.log`) (optional, default `1126413976155205713`) |
-| `UPDATE_CHANNEL_ID` | Raid sign-up list and Islander updates (`client.updateChannel`) (optional, default `1194590523277725716`) |
+| `UPDATE_CHANNEL_ID` | Raid sign-up list and member updates (`client.updateChannel`) (optional, default `1194590523277725716`) |
 | `LFG_CHANNEL_ID` | Looking-for-group channel: raid scheduling/confirmation posts (`client.lfg`) (optional, default `1221531160568659968`) |
 | `ANNOUNCEMENTS_CHANNEL_ID` | "Starting in 30 min" event announcements (optional, default `1128266086119374848`) |
 | `PURCHASES_CHANNEL_ID` | Shop purchases posted for admins (optional, default `1128264366182125664`) |
@@ -493,7 +482,6 @@ Key models and their purpose:
 | `Presence` | Old game activity samples; no longer written or read, drained by the retention job after `STATS_RETENTION_DAYS` |
 | `VoiceConnected` | Voice channel samples every 15 min (pruned after `STATS_RETENTION_DAYS`) |
 | `VoiceDailyActivity` | `VoiceConnected` rolled up per member per day; kept forever |
-| `i_Island` / `i_Building` / `i_Unit` | Island game mechanics |
 | `Login_History` | Web login audit trail |
 | `AiConversation` | Kraken AI chat history + pending Confirm-button actions, keyed by bot message ID (pruned after 24h) |
 

@@ -3,7 +3,7 @@ import { createLogger } from "../../utils/logger";
 import { RaidModule } from "../../modules/RaidModule";
 import { RaidEmbeds } from "../../modules/RaidEmbeds";
 import { RaidScheduler, RaidRuleError } from "../../modules/RaidScheduler";
-import { ChannelUpdates } from "../../islander/ChannelUpdates";
+import { ChannelUpdates } from "../../modules/ChannelUpdates";
 import { ToolContext } from "./types";
 import { formatTime, parseArgs } from "./toolHelpers";
 

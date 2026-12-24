@@ -1305,7 +1305,7 @@ The central user record. One row per Discord guild member.
 
 Relations: `Points`, `PointHistory[]`, `Achievement_History[]`,
 `RaidAttendees[]`, `RaidAvailability[]`, `Raids[]`, `Presence[]`,
-`Profile?`, `i_Island?`, `SSReceiver?`, `SSSender?`, `VoiceConnected[]`,
+`Profile?`, `SSReceiver?`, `SSSender?`, `VoiceConnected[]`,
 `Refferals[]`.
 
 ---
@@ -1526,72 +1526,6 @@ Audit log of web logins via Discord OAuth.
 | `UserID` | `String?` | Discord user ID |
 | `TimeStamp` | `DateTime?` | Login timestamp |
 | `DiscordProfile` | `Json?` | Full Discord profile snapshot at login time |
-
----
-
-### Island Game Models
-
-These back the `islander` game mechanic module.
-
-#### `i_Island`
-
-A player's island state.
-
-| Field | Type | Notes |
-|-------|------|-------|
-| `ID` | `String` PK | FK → `Members.ID` |
-| `Wood` | `Int` | Resource count |
-| `Stone` | `Int` | Resource count |
-| `Currency` | `Int` | Resource count |
-| `Food` | `Int` | Resource count |
-| `Manpower` | `Int` | Resource count |
-
-#### `i_Building`
-
-Building type definitions.
-
-| Field | Type | Notes |
-|-------|------|-------|
-| `ID` | `Int` PK | Auto-increment |
-| `Name` | `String?` | Building name |
-
-#### `i_BuildingLevel`
-
-Per-level stats for each building type.
-
-| Field | Type | Notes |
-|-------|------|-------|
-| `BuildingID` | `Int` | FK → `i_Building.ID` (part of PK) |
-| `Level` | `Int` | Level number (part of PK) |
-| `Name` | `String` | Level display name |
-| `Wood` | `Int` | Wood cost to build |
-| `Food` | `Int` | Food cost to build |
-| `Stone` | `Int` | Stone cost to build |
-| `Time` | `Int` | Build time (seconds or ticks) |
-| `TClevel` | `Int?` | Town Centre level prerequisite |
-| `imagename` | `String` | Asset filename |
-| `imagePosX/Y` | `Int` | Image position offsets |
-| `Function` | `String?` | Special function identifier |
-| `FunctAttribute` | `Int?` | Numeric attribute for the function |
-
-#### `i_Building_Island`
-
-A building placed on a player's island.
-
-| Field | Type | Notes |
-|-------|------|-------|
-| `BuildingID` | `Int` | FK → `i_Building.ID` (part of PK) |
-| `IslandID` | `String` | FK → `i_Island.ID` (part of PK) |
-| `level` | `Int` | Current level of this building |
-| `upgrading` | `Int?` | Upgrade completion timestamp (if upgrading) |
-
-#### `i_Unit` / `i_Unit_Island`
-
-Unit type definitions and per-island unit counts.
-
-`i_Unit`: `ID`, `Name`, `Type`
-
-`i_Unit_Island` (join): `IslandID`, `UnitID`, `count`
 
 ---
 

@@ -7,7 +7,7 @@ import {
 import { RaidAttendees, Raids, RaidSchedulingOption } from "@prisma/client";
 import { RaidEmbeds } from "./RaidEmbeds";
 import { RaidModule } from "./RaidModule";
-import { ChannelUpdates } from "../islander/ChannelUpdates";
+import { ChannelUpdates } from "./ChannelUpdates";
 import { createLogger } from "../utils/logger";
 import { envInt, requiredEnv } from "../utils/config";
 import { GoogleCalendar } from "./GoogleCalendar";
