@@ -77,7 +77,8 @@ export default class CreateSparkCommand implements IHandler {
         return;
       }
       // Steam's og:title is "<game> on Steam"; keep just the game name.
-      const gameName = titleMatch[1].replace(/\s+on Steam$/i, "").trim();
+      // During a sale the title is "Save 20% on Valheim on Steam".
+      const gameName = titleMatch[1].replace(/\s+on Steam$/i, "").replace(/^Save \d+% on\s+/i, "").trim();
 
       // Fetch the banner image and convert it to a base64 string
       const image = await fetchPublic(bannerUrl, DOWNLOAD_TIMEOUT_MS, MAX_DOWNLOAD_BYTES);

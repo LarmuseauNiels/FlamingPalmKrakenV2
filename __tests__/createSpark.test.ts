@@ -17,8 +17,8 @@ afterEach(() => {
 });
 
 const PAGE = "https://store.steampowered.com/app/1/";
-const page = (image: string) =>
-  `<meta property="og:title" content="Valheim on Steam"><meta property="og:image" content="${image}">`;
+const page = (image: string, title = "Valheim on Steam") =>
+  `<meta property="og:title" content="${title}"><meta property="og:image" content="${image}">`;
 
 /** Runs the command with a web that has only `sites`; `visited` is what was requested. */
 async function createSpark(steamurl: string, sites: Record<string, () => Response>) {
@@ -46,6 +46,15 @@ test("a Spark takes its name and banner from the Steam page, also after a redire
   assert.match(shown, /"Spark: Valheim" created/);
   assert.equal(posts.length, 1);
   assert.equal(events[0].image, `data:image/jpeg;base64,${Buffer.from("jpg").toString("base64")}`);
+});
+
+test("a Steam sale doesn't end up in the Spark's name", async () => {
+  const image = "https://cdn.test/banner.jpg";
+  const { shown } = await createSpark(PAGE, {
+    [PAGE]: () => new Response(page(image, "Save 20% on Valheim on Steam")),
+    [image]: () => new Response("jpg"),
+  });
+  assert.match(shown, /"Spark: Valheim" created/);
 });
 
 test("a Spark link can't reach the host's own network, directly, by redirect or as the banner", async () => {

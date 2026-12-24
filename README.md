@@ -150,7 +150,7 @@ FlamingPalmKrakenV2/
 │   ├── VintageStoryStatus.ts # Vintage Story server monitoring
 │   ├── ChannelUpdates.ts     # Update-channel helper (profile/raid messages)
 │   ├── statistics.ts         # Cron-based stat collection
-│   ├── profile.js            # Profile image generation (legacy JS)
+│   ├── profile.ts            # Profile card rendering, allowed badges and backgrounds
 │   └── ApiFunctions/         # Route handlers by domain
 ├── utils/
 │   └── logger.ts             # Colored logger with Bugsnag integration
