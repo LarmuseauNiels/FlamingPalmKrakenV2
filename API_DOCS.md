@@ -479,6 +479,131 @@ Messages** (status-channel buttons) or `PELICAN_MANAGE_ROLE_ID` → both;
 
 ---
 
+### Music
+
+Base prefix: `/members/music`
+
+Backs the Activity's Music tab: the same per-server player as `/play` and
+`/music` (`modules/Music/`), with the same rules. Anyone on the server can look
+and search; changing something requires being in the bot's voice channel. Refusals
+are short plain text, meant to be shown as-is.
+
+Songs are referred to by `id`: opaque, random, and only valid while the bot
+remembers them (search results until ~2000 newer songs came by; queued, current and
+recent songs always). A restart forgets all of them, and the queue.
+
+#### `GET /members/music`
+
+The player as it is now. Cheap enough to poll.
+
+- **Auth:** Required
+- **Query:** `queueRev` (optional) — the one from an earlier answer; `queue` is `null` when it is still the same
+- **Response:**
+
+```json
+{
+  "channel": { "id": "123456789012345678", "name": "General" },
+  "listeners": [{ "id": "234567890123456789", "name": "Niels", "avatar": "a1b2…" }],
+  "listenerCount": 1,
+  "current": {
+    "id": "k3J…", "title": "Song", "author": "Band", "url": "https://www.youtube.com/watch?v=…",
+    "duration": 214, "isLive": false, "hasArt": true,
+    "requestedBy": { "id": "234567890123456789", "name": "Niels", "avatar": "a1b2…" }
+  },
+  "positionMs": 61500,
+  "paused": false,
+  "loading": false,
+  "volume": 50,
+  "loop": "off",
+  "follow": null,
+  "queue": [],
+  "queueRev": "q0f…",
+  "queueLength": 0,
+  "queueSeconds": 0,
+  "maxQueue": 500,
+  "recent": [],
+  "you": {
+    "channel": { "id": "123456789012345678", "name": "General" },
+    "canControl": true,
+    "canAdd": true,
+    "hint": null,
+    "spotify": { "title": "Song", "artists": "Artist A, Artist B" }
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `channel` | The bot's voice channel; `null` when no player is running. If you can't see it in Discord, its name is "a private channel" and `listeners` stays empty |
+| `listeners` / `listenerCount` | Members in it, without bots; the list stops at 20 |
+| `current` | `null` when connected but idle, or no player |
+| `loading` | The song's stream is still starting (~4–9 s); `positionMs` isn't moving |
+| `loop` | `off`, `track` or `queue` |
+| `follow` | Whose Spotify the player follows. The queue waits, and skip / play now are refused meanwhile |
+| `queue` | Like `current`, in order. `duration` is in seconds, `null` for live streams or when unknown |
+| `queueSeconds` | Sum of the known durations |
+| `recent` | Last played, newest first, without `requestedBy`; at most 12, each link once. Includes the current song once it has started, and survives the bot leaving but not a restart |
+| `you.hint` | What to do when `canAdd` is false, else `null` |
+| `you.spotify` | What the caller's Discord presence shows; needed for the `follow` action |
+
+- **Errors:** `403` — not a member of the server · `503` — Discord unreachable (both also apply to the routes below)
+
+#### `GET /members/music/search`
+
+Typically takes 2–6 s. Word searches are remembered for 5 minutes.
+
+- **Auth:** Required
+- **Query:** `q` — words (up to 10 YouTube results) or a link (that song, or a playlist's first 100), at most 500 characters
+- **Response:** `{ "results": [ …songs without requestedBy… ], "playlistTitle": "Mix" }` — `playlistTitle` is `null` unless the link is a playlist; no results is an empty list
+- **Errors:** `400` empty or too long · `409` the lookup failed or the link is refused (private network, unsupported site) · `429` the caller already has a search running, or 4 members do
+
+#### `POST /members/music/queue`
+
+Adds songs from search results, `recent`, the queue or the current song. Each becomes
+a new entry with a new id, requested by the caller. Joins the caller's voice channel
+when no player runs, which can take several seconds.
+
+- **Auth:** Required
+- **Body:** `{ "trackIds": ["k3J…"], "placement": "end" | "next" | "now" }` — 1–100 ids. `now` skips to the first and puts the rest right after it
+- **Response:** `{ "message": "Added “Song” to the queue.", "state": { …as GET /members/music, always with the queue… } }`. All POST routes here answer like this; `message` is `null` when the change speaks for itself. When the queue is nearly full, what fits is added and `message` says so
+- **Errors:** `400` malformed · `403` not in a voice channel, or not the bot's · `404` an id expired (nothing is added) · `409` queue full, following Spotify (`now`), or the bot can't join
+
+#### `POST /members/music/queue/move`
+
+- **Auth:** Required
+- **Body:** `{ "id": "k3J…", "beforeId": "x9Q…" | null }` — `null` moves it to the end
+- **Errors:** `400` · `403` not in the bot's channel · `409` either song isn't in the queue anymore, or no player
+
+#### `POST /members/music/queue/remove`
+
+- **Auth:** Required
+- **Body:** `{ "id": "k3J…" }`
+- **Errors:** as for `move`
+
+#### `POST /members/music/queue/play`
+
+Skips to a queued song; the other entries keep their place.
+
+- **Auth:** Required
+- **Body:** `{ "id": "k3J…" }`
+- **Errors:** as for `move`, and `409` while following Spotify
+
+#### `POST /members/music/control`
+
+- **Auth:** Required
+- **Body:** `{ "action": … }` with one of:
+  - `pause`, `resume`, `skip`, `shuffle`, `clear` (keeps the current song), `stop` (also leaves the channel)
+  - `skip` takes the current song's `id` as an optional `value`: if that song is no longer playing (someone else just skipped it), nothing happens
+  - `follow` — play along with the caller's Spotify; joins their channel if needed · `unfollow`
+  - `volume` with `"value"`: a whole number, 1–150
+  - `loop` with `"value"`: `off`, `track` or `queue`
+- **Errors:** `400` unknown action or value · `403` not in the bot's channel · `409` not possible now (nothing playing, following Spotify, no Spotify song visible, …)
+
+Skipping, playing now, clearing, following and unfollowing post a notice with the
+member's name in the player's Discord channel.
+
+---
+
 ### Shop / Points
 
 Base prefix: `/members/`
@@ -1253,6 +1378,16 @@ the same way, for the raid board. Both path parts are validated.
 - **Auth:** None
 - **Errors:** `400` malformed id or hash · `404` avatar not found
 
+#### `GET /api/activity/images/track/:id`
+
+A song's thumbnail, by the `id` the music endpoints gave it (`hasArt` says whether
+there is one). The link comes from whatever site the song is on, so it and every
+redirect are checked to be public (`utils/publicUrl.ts`).
+
+- **Auth:** None
+- **Response:** as for reward images
+- **Errors:** `404` unknown or expired id, no art, private address, upstream failed, not an image, SVG, or over 5 MB
+
 #### `GET /` and `GET /activity/*`
 
 Static hosting for the built SPA (`activity/dist`).
@@ -1601,4 +1736,6 @@ Profile image endpoints return `Content-Type: image/png`.
 | `400` | Bad request (missing fields, out of stock, insufficient points, blocked) |
 | `401` | Missing, invalid or expired JWT — sign in again |
 | `403` | Signed in, but not allowed (e.g. not an admin) |
+| `409` | Valid, but not possible right now (e.g. the song left the queue) |
+| `429` | Already busy with a search for you |
 | `500` | Unhandled server error — every route answers it, including async handlers that throw (they used to leave the request hanging) |

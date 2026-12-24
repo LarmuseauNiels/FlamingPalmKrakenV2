@@ -88,8 +88,12 @@ export async function parsePublicUrl(raw: string): Promise<URL> {
   return url;
 }
 
-/** Downloads a public link, checking every redirect, within a time and size limit. */
-export async function fetchPublic(raw: string, timeoutMs: number, maxBytes: number): Promise<{ body: Buffer; contentType: string | null }> {
+/** Downloads a public link, checking every redirect, within a time and size limit. `ok` is false for an error page. */
+export async function fetchPublic(
+  raw: string,
+  timeoutMs: number,
+  maxBytes: number
+): Promise<{ ok: boolean; body: Buffer; contentType: string | null }> {
   const signal = AbortSignal.timeout(timeoutMs);
   let url = await parsePublicUrl(raw);
   for (let redirects = 0; ; redirects++) {
@@ -109,6 +113,6 @@ export async function fetchPublic(raw: string, timeoutMs: number, maxBytes: numb
       if (size > maxBytes) throw new PublicUrlError("That page or image is too large.");
       chunks.push(chunk);
     }
-    return { body: Buffer.concat(chunks), contentType: response.headers.get("content-type") };
+    return { ok: response.ok, body: Buffer.concat(chunks), contentType: response.headers.get("content-type") };
   }
 }

@@ -12,7 +12,7 @@ A Discord bot for the FlamingPalm gaming community, providing raid scheduling, a
 - **Web API** — Express server with Discord OAuth for a companion website
 - **Game Server Status** — Vintage Story and Pelican-managed game server monitoring
 - **Discord Activity** — in-Discord points storefront (see `docs/ACTIVITY_SETUP.md`)
-- **Music Player** — `/play` songs from YouTube, SoundCloud, Bandcamp and more in voice channels, with a queue and button controls — or just ask Kraken AI ("play some lofi", "skip this", "turn it down"). `/music follow` makes the bot play along with what you're listening to on Spotify (needs Spotify shown as your Discord status)
+- **Music Player** — `/play` songs from YouTube, SoundCloud, Bandcamp and more in voice channels, with a queue and button controls — or just ask Kraken AI ("play some lofi", "skip this", "turn it down"), or use the Music tab of the Discord Activity. `/music follow` makes the bot play along with what you're listening to on Spotify (needs Spotify shown as your Discord status)
 
 ## Stack
 

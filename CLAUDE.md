@@ -14,7 +14,7 @@ AI assistant guide for the FlamingPalm Discord bot codebase.
 - Ollama-powered community assistant (gemma4:cloud)
 - Web API with Discord OAuth for a companion website
 - Game server monitoring (Vintage Story + Pelican-managed servers)
-- Voice-channel music player (`/play`, `/music`) backed by yt-dlp + ffmpeg, which can follow a member's Spotify
+- Voice-channel music player (`/play`, `/music`, the Activity's Music tab) backed by yt-dlp + ffmpeg, which can follow a member's Spotify
 
 **Stack:** TypeScript 7 · Node.js 24 · Discord.js 14 · Prisma 6 + MySQL · Express · Ollama (gemma4:cloud, OpenAI-compatible API) · CapRover Docker deployment
 
@@ -70,7 +70,8 @@ FlamingPalmKrakenV2/
 │   ├── Music/                # Voice music player — see "Music Player" below
 │   │   ├── MusicPlayer.ts    # GuildMusicPlayer: voice connection, queue, loop, prefetch, auto-leave
 │   │   ├── MusicSource.ts    # yt-dlp lookups (search/URL/playlist) + yt-dlp → ffmpeg PCM stream
-│   │   ├── MusicService.ts   # playForMember() / followForMember() / controllablePlayer() — checks shared by /play, /music and the AI tools
+│   │   ├── MusicService.ts   # playForMember() / followForMember() / controllablePlayer() / searchForMember() — checks shared by /play, /music, the AI tools and the Activity
+│   │   ├── TrackRegistry.ts  # Random ids for tracks, for the web API
 │   │   ├── SpotifyFollow.ts  # Plays along with a member's Spotify, read from their Discord presence
 │   │   └── MusicEmbeds.ts    # Now-playing embed + control buttons, queue embed
 │   ├── profile.ts            # Profile card rendering, allowed badges and backgrounds
@@ -83,6 +84,7 @@ FlamingPalmKrakenV2/
 │       ├── ActivityEndPoints.ts
 │       ├── RaidBoardEndPoints.ts
 │       ├── GameServerEndPoints.ts
+│       ├── MusicEndPoints.ts # The Activity's Music tab
 │       ├── Routes.ts         # registerApiEndPoints(): the whole route table (used by WebApi.ts and the admin-route test)
 │       ├── Helpers.ts        # JWT payload/signing, authenticateToken / authenticateAdmin, isAdminId
 │       └── ViewModels/       # DTOs (DashBoardModel, ShopItem, User, etc.)
@@ -93,7 +95,7 @@ FlamingPalmKrakenV2/
 │   ├── logger.ts             # Color-coded logger with Bugsnag integration
 │   ├── embedTheme.ts         # Shared embed look: colours by meaning, baseEmbed(), progress bars, safe truncation
 │   ├── scheduleJob.ts        # cron wrapper: no overlapping runs, errors always logged
-│   ├── publicUrl.ts          # parsePublicUrl() / fetchPublic(): refuses links into private networks (music, /create-spark)
+│   ├── publicUrl.ts          # parsePublicUrl() / fetchPublic(): refuses links into private networks (music and its art, /create-spark)
 │   └── config.ts             # assertRequiredEnv() at boot, envInt() for bounded numeric env vars, DISCORD_IDS
 ├── assets/                   # Images and badge files for profile generation
 ├── fonts/                    # TTF fonts used by @napi-rs/canvas
@@ -312,6 +314,14 @@ With `discord_channel`, the channel name gets the player count as a suffix (`val
   - **The queue waits:** while following, `playNext()` takes only what `playNow()` handed it; loop modes are ignored and a queued song that gets cut off goes back to the front. `/play` still queues (the reply says so). Skip is refused (skip in Spotify instead) and the Skip button becomes "Unfollow Spotify" (`music_unfollow`). `/music unfollow` lets the current song play out, then the queue carries on.
   - Following stops when the followed member leaves the bot's voice channel. Another listener running `/music follow` switches the follow to themselves. One follower per guild, like the player.
 - **Kraken AI tools:** `playMusic`, `getMusicQueue`, `controlMusic` (skip/pause/resume/stop/shuffle/clear/remove), `setMusicVolume`, `setMusicLoop`, `followSpotify` (start/stop). They act immediately (not in `CONFIRMED_TOOLS`) and go through `MusicService`, so the same voice-channel rules apply — they also work from DMs, using the member's voice state on `GUILD_ID`. When asked from a channel other than the player's (e.g. a DM), the player posts a "… — @member via Kraken" notice so listeners see who changed it. Tool output names members by display name, never `<@id>`, because AI replies allow user pings.
+- **Activity Music tab** (`ApiFunctions/MusicEndPoints.ts`, see API_DOCS.md): shows the player, searches, and does all that `/music` does plus reordering, jumping to a queued song and "play now".
+  - **The rules live in `MusicService`** (`joinableChannel()`, `playerControlledBy()`), which return a reason; the slash commands and the Activity each word it themselves. Activity messages are plain text: no `<#id>`, backticks or slash commands.
+  - **Ids, not positions:** `trackId()` gives a `Track` *object* a random id, so a queue change can't make a request hit the wrong song. Songs are always added as a new object (`requeueable()`: new requester, no `startedAt`). The registry keeps 2000 tracks; `findTrack()` also finds anything still queued, playing or recent.
+  - **Play now and jump** put the song at the head of the queue and `skip()`, so loop modes treat the interrupted song as skipped. (Following Spotify uses `playNow()` instead, which puts it back.) They're refused while following, like skip.
+  - Anything that changes the queue must call `queueChanged()`, which drops a prefetched stream that isn't next anymore.
+  - **Recently played** (`GuildMusicPlayer.recent()`): 12 per guild, in memory, added when a song's first audio arrives.
+  - **Searches:** one per member and 4 in total at a time, since each is a yt-dlp process; word searches are cached for 5 min.
+  - Skip, play now, clear, follow and unfollow post a "… — @member via the Activity" notice; the rest would spam the channel.
 - **Pause while loading:** pausing during the first seconds (player still `Buffering`) sets `pendingPause`, applied when playback starts.
 - **YouTube bot check:** from datacenter IPs (the CapRover server) YouTube answers playback with "Sign in to confirm you're not a bot"; searches still work. Fix with `YTDLP_COOKIES` or `YTDLP_PROXY`. The first time it happens in a process, a hint is posted to the bot log channel. Each yt-dlp run gets its own temp copy of the cookies (yt-dlp rewrites the file on exit), so the exported cookies are never rotated by the bot.
   To export cookies: use a **throwaway** Google account (YouTube may flag it). Open a private/incognito window, log in to YouTube, navigate to `https://www.youtube.com/robots.txt` in that same tab, export the youtube.com cookies with a cookies.txt extension (e.g. "Get cookies.txt LOCALLY"), then close the private window immediately so the browser never rotates that session. Base64 it (`base64 -w0 cookies.txt`, or PowerShell `[Convert]::ToBase64String([IO.File]::ReadAllBytes("cookies.txt"))`) and set it as `YTDLP_COOKIES` in CapRover. Pasting raw cookies into a web form usually turns tabs into spaces; the loader rejects that with an error log. Cookies typically last weeks to months; when the log-channel hint says they expired, export fresh ones.

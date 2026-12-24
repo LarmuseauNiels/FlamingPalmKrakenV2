@@ -1,0 +1,1686 @@
+/*
+ * The Music tab. Uses the tokens and shared pieces from style.css. Artwork
+ * supplies the colour here; flame stays reserved for play, "you" and what's on.
+ */
+.music {
+  display: grid;
+  gap: 16px;
+}
+
+.music > .page-head {
+  margin-bottom: 4px;
+}
+
+/* A grid item's automatic minimum width would let one long title widen the page. */
+.music > * {
+  min-width: 0;
+}
+
+/* The bar covers the bottom of the frame; leave the last song room to clear it. */
+.music.has-mini {
+  padding-bottom: 72px;
+}
+
+body:has(.music.has-mini) .toast {
+  bottom: calc(92px + var(--inset-bottom));
+}
+
+.music-loading .skeleton-block:first-child {
+  height: 270px;
+}
+
+.music-offline {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--warn);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.music-offline::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--warn);
+  animation: pulse 1.1s ease-in-out infinite;
+}
+
+.listeners {
+  flex: none;
+  padding-right: 7px;
+}
+
+.listeners .avatar {
+  width: 32px;
+  height: 32px;
+  font-size: 13px;
+  margin-right: -8px;
+  box-shadow: 0 0 0 2px #221b1f;
+}
+
+.music-notice {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 11px 14px;
+  border: 1px solid rgb(253 134 18 / 0.35);
+  border-radius: var(--radius);
+  background: rgb(253 134 18 / 0.1);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.music-notice .icon {
+  color: var(--flame);
+}
+
+/* ── Shared by both lists ── */
+
+.art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: radial-gradient(120% 120% at 25% 0%, hsl(var(--hue) 42% 42%), hsl(var(--hue) 42% 18%));
+  color: rgb(255 255 255 / 0.6);
+}
+
+.art img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+
+.art img.loaded {
+  opacity: 1;
+}
+
+.art img.letterboxed {
+  transform: scale(1.34);
+}
+
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--text-muted);
+  transition: color 0.15s, background 0.15s;
+}
+
+.icon-btn:hover,
+.icon-btn[aria-expanded="true"] {
+  background: rgb(255 245 235 / 0.09);
+  color: var(--text);
+}
+
+.icon-btn.danger:hover {
+  color: var(--danger);
+}
+
+/* Three dots need more weight than a line drawing. */
+.icon-btn[aria-haspopup] .icon,
+.handle .icon {
+  stroke-width: 2.8;
+}
+
+.music [aria-disabled="true"] {
+  cursor: not-allowed;
+}
+
+.icon-btn[aria-disabled="true"],
+.btn[aria-disabled="true"]:not(.done) {
+  opacity: 0.45;
+}
+
+.track-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.track {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 60px;
+  padding: 0 6px;
+  border-radius: 10px;
+}
+
+.track-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.track-title {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.35;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.track-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.track-author {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.track-length {
+  flex: none;
+  color: #ddd4d8;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.track-length.live {
+  color: #ff8f87;
+  font-weight: 800;
+}
+
+/* ── Now playing ── */
+
+.now {
+  --quiet: #d9cfd4;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 18px 22px;
+  padding: 20px;
+  overflow: hidden;
+  background: radial-gradient(90% 130% at 0% 0%, hsl(var(--hue, 24) 45% 34% / 0.75), transparent 75%), var(--raise);
+}
+
+/* The artwork as light. Dimmed far enough that even an all-white cover keeps
+   the text above 4.5:1. */
+.now-ambience {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+}
+
+.now-ambience img {
+  position: absolute;
+  inset: -80px;
+  width: calc(100% + 160px);
+  height: calc(100% + 160px);
+  object-fit: cover;
+  opacity: 0;
+  filter: blur(52px) saturate(1.5) brightness(0.46);
+  transition: opacity 0.7s;
+}
+
+.now-ambience img.loaded {
+  opacity: 1;
+}
+
+.now-ambience::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(180deg, rgb(26 21 29 / 0.42), rgb(26 21 29 / 0.64));
+}
+
+.now[data-state="paused"] .now-ambience img,
+.now[data-state="loading"] .now-ambience img {
+  filter: blur(52px) saturate(0.7) brightness(0.36);
+}
+
+.now-art .art {
+  width: auto;
+  height: 150px;
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.1), 0 12px 28px -8px rgb(0 0 0 / 0.7);
+}
+
+.now-art .art[data-shape="square"] {
+  aspect-ratio: 1;
+}
+
+.now-art .art > .icon {
+  width: 46px;
+  height: 46px;
+  stroke-width: 1.5;
+}
+
+.now[data-state="paused"] .now-art img,
+.now[data-state="loading"] .now-art img {
+  filter: saturate(0.5) brightness(0.7);
+}
+
+.now-text {
+  align-self: center;
+  min-width: 0;
+}
+
+.now-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--quiet);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.now[data-state="playing"] .now-status,
+.now[data-state="live"] .now-status {
+  color: #ffb765;
+}
+
+.now[data-state="loading"] .now-status {
+  color: #ffd27a;
+}
+
+/* Three bars that move with the music, and lie flat when it stops. */
+.wave {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 12px;
+}
+
+.wave i {
+  width: 3px;
+  height: 100%;
+  border-radius: 1px;
+  background: currentColor;
+  transform: scaleY(0.25);
+  transform-origin: bottom;
+}
+
+.now[data-state="playing"] .wave i,
+.now[data-state="live"] .wave i {
+  animation: wave 1s ease-in-out infinite alternate;
+}
+
+.now[data-state="loading"] .wave i {
+  animation: pulse 1.1s ease-in-out infinite;
+}
+
+.wave i:nth-child(2) {
+  animation-delay: -0.65s !important;
+  animation-duration: 0.8s;
+}
+
+.wave i:nth-child(3) {
+  animation-delay: -0.3s !important;
+  animation-duration: 1.15s;
+}
+
+.now[data-state="idle"] .wave {
+  display: none;
+}
+
+@keyframes wave {
+  from {
+    transform: scaleY(0.25);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+.now-title {
+  margin: 5px 0 3px;
+  font-size: 23px;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+}
+
+.now-title > span,
+.now-title button > span {
+  max-width: 100%;
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-align: left;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.now-title button {
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+}
+
+.now-title button .icon {
+  width: 0.7em;
+  height: 0.7em;
+  margin-left: 0.4em;
+  vertical-align: 0.02em;
+  color: var(--quiet);
+  opacity: 0.75;
+}
+
+.now-title button:hover > span {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+
+.now-author {
+  overflow: hidden;
+  color: var(--quiet);
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.now-by {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 10px;
+  color: var(--quiet);
+  font-size: 13px;
+}
+
+.now-by .avatar {
+  width: 22px;
+  height: 22px;
+}
+
+.now-by > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.now-by.mine .avatar {
+  box-shadow: 0 0 0 2px var(--flame);
+}
+
+.now-progress,
+.now-follow {
+  grid-column: 1 / -1;
+}
+
+/* Flat and without a knob: there is no seeking. */
+.now-progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--quiet);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.now-progress .bar {
+  flex: 1;
+  height: 4px;
+  background: rgb(0 0 0 / 0.45);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.06);
+}
+
+.now-progress .bar-fill {
+  border-radius: 0;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.5s linear;
+}
+
+.now-progress .bar-fill.jump {
+  transition: none;
+}
+
+.now[data-state="paused"] .bar-fill {
+  background: #a89da3;
+}
+
+.now-follow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 12px 11px 14px;
+  border-radius: 12px;
+  background: rgb(10 7 12 / 0.45);
+  font-size: 14px;
+}
+
+.now-follow > .icon,
+.spotify > .icon {
+  width: 24px;
+  height: 24px;
+  color: var(--ok);
+}
+
+.now-follow > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.now-follow p {
+  color: var(--quiet);
+  font-size: 13px;
+}
+
+/* Transport in the middle, volume and leaving on either side. */
+.now-bottom {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  grid-column: 1 / -1;
+}
+
+.transport {
+  display: flex;
+  grid-area: 1 / 2;
+  align-items: center;
+  gap: 6px;
+}
+
+.transport-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 78px;
+  height: 56px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background 0.15s;
+}
+
+.transport-btn .icon {
+  width: 21px;
+  height: 21px;
+}
+
+.transport-btn:hover {
+  background: rgb(255 245 235 / 0.1);
+}
+
+.transport-btn:active {
+  background: rgb(255 245 235 / 0.05);
+}
+
+.transport-btn.on {
+  background: rgb(10 7 12 / 0.45);
+  box-shadow: inset 0 1px 3px rgb(0 0 0 / 0.5), 0 0 0 1px rgb(255 183 101 / 0.4);
+}
+
+.transport-btn.on .icon {
+  color: #ffb765;
+}
+
+.transport [aria-disabled="true"] {
+  opacity: 0.45;
+}
+
+.play-btn {
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  margin: 0 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--fire);
+  color: var(--on-flame);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.45), 0 2px 4px rgb(0 0 0 / 0.4),
+    0 10px 22px -8px rgb(253 134 18 / 0.75);
+  transition: transform 0.12s var(--ease), filter 0.15s;
+}
+
+.play-btn .icon {
+  width: 27px;
+  height: 27px;
+  stroke-width: 2.4;
+}
+
+.play-btn .icon path {
+  fill: currentColor;
+}
+
+.play-btn:hover:not([aria-disabled="true"]) {
+  filter: brightness(1.08);
+}
+
+.play-btn:active:not([aria-disabled="true"]) {
+  transform: scale(0.96);
+}
+
+.volume {
+  display: flex;
+  grid-area: 1 / 3;
+  justify-self: end;
+  align-items: center;
+  gap: 10px;
+  width: 210px;
+  color: var(--quiet);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.volume-value {
+  width: 4.2ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.volume:has(input:disabled) {
+  opacity: 0.5;
+}
+
+.volume input {
+  --fill: 33%;
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  cursor: pointer;
+  /* A sideways drag is the slider's; up and down still scrolls the page. */
+  touch-action: pan-y;
+}
+
+.volume input:disabled {
+  cursor: not-allowed;
+}
+
+.volume input::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #f1e8e4 var(--fill), rgb(0 0 0 / 0.45) var(--fill));
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.06);
+}
+
+.volume input::-moz-range-track {
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #f1e8e4 var(--fill), rgb(0 0 0 / 0.45) var(--fill));
+}
+
+.volume input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  margin-top: -6px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.6);
+}
+
+.volume input::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.6);
+}
+
+.volume input:focus-visible {
+  outline: 2px solid var(--sun);
+  outline-offset: 0;
+}
+
+.now-stop {
+  grid-area: 1 / 1;
+  justify-self: start;
+  margin-left: -12px;
+  padding: 0 12px;
+}
+
+.now-stop:not([data-armed]) {
+  color: var(--quiet);
+}
+
+.now[data-state="idle"] .now-text {
+  grid-column: 1 / -1;
+}
+
+.now[data-state="idle"] .now-art {
+  display: none;
+}
+
+/* ── Choosing songs ── */
+
+.finder {
+  container: finder / inline-size;
+  padding: 16px;
+}
+
+.finder-title,
+.queue-title h3 {
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.finder-lead {
+  margin-top: 4px;
+  font-size: 14px;
+}
+
+.finder-form {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.finder-form .search {
+  flex: 1;
+  min-width: 0;
+}
+
+.finder-form .search:not(:has(.search-clear:not([hidden]))) input {
+  padding-right: 8px;
+}
+
+/* Cancel is right next to it; two crosses would be a guessing game. */
+.searching .search-clear {
+  display: none;
+}
+
+.finder-form .btn[type="submit"] {
+  min-width: 82px;
+}
+
+.finder-form input {
+  min-height: 42px;
+}
+
+.finder-form .search > .icon {
+  top: 12px;
+}
+
+.finder-form .btn[type="submit"] {
+  min-height: 42px;
+}
+
+.finder-form .search-clear {
+  top: 5px;
+}
+
+/* The field already has a magnifier; the button only needs one when it's all there is. */
+.finder:not(.searching) .finder-form .btn[type="submit"] .icon {
+  display: none;
+}
+
+/* With nothing on, choosing a song is the whole point of the page. */
+.nothing-on .finder {
+  padding: 34px 28px 28px;
+  background: radial-gradient(70% 90% at 50% 0%, rgb(253 134 18 / 0.16), transparent 75%), var(--raise);
+}
+
+.nothing-on .finder-title {
+  font-size: 25px;
+  letter-spacing: -0.02em;
+  text-align: center;
+}
+
+.nothing-on .finder-lead {
+  text-align: center;
+}
+
+.nothing-on .finder-form {
+  max-width: 620px;
+  margin: 20px auto 0;
+}
+
+.nothing-on .finder-form input,
+.nothing-on .finder-form .btn[type="submit"] {
+  min-height: 48px;
+}
+
+.nothing-on .finder-form .search > .icon {
+  top: 15px;
+}
+
+.nothing-on .finder-form .search-clear {
+  top: 8px;
+}
+
+.spotify {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 9px 9px 9px 13px;
+  border-radius: 11px;
+  background: var(--well);
+}
+
+.nothing-on .spotify {
+  max-width: 620px;
+  margin-inline: auto;
+}
+
+.spotify-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.spotify-text strong {
+  overflow: hidden;
+  font-size: 14px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recent {
+  margin-top: 20px;
+}
+
+.nothing-on .recent {
+  margin-top: 30px;
+}
+
+.recent-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
+  gap: 16px 12px;
+}
+
+.recent-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  text-align: left;
+}
+
+.recent-card .art {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  margin-bottom: 7px;
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.07), 0 6px 14px -6px rgb(0 0 0 / 0.6);
+}
+
+.recent-card .art > .icon {
+  width: 26px;
+  height: 26px;
+}
+
+.recent-card .track-title {
+  font-size: 13.5px;
+}
+
+.recent-card:hover:not(.done) .track-title {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.recent-badge {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: rgb(20 15 22 / 0.86);
+  color: #fff;
+  transition: background 0.15s, color 0.15s, transform 0.15s var(--ease);
+}
+
+.recent-badge .icon {
+  width: 16px;
+  height: 16px;
+  stroke-width: 2.6;
+}
+
+.recent-card:hover:not([aria-disabled="true"]) .recent-badge {
+  background: var(--fire);
+  color: var(--on-flame);
+  transform: scale(1.1);
+}
+
+.recent-card.done .recent-badge {
+  color: #7fe0ab;
+}
+
+.recent-length {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgb(20 15 22 / 0.86);
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.recent-card[aria-disabled="true"]:not(.done) .art {
+  opacity: 0.6;
+}
+
+.results:not(:empty) {
+  margin-top: 16px;
+}
+
+.results .empty {
+  padding: 26px 12px 18px;
+}
+
+.results-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  margin-bottom: 4px;
+}
+
+.results-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.results-title h4 {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.results-done {
+  margin-right: -6px;
+}
+
+.playlist-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 4px 0 8px;
+}
+
+.result {
+  gap: 4px;
+  margin: 0 -6px;
+}
+
+.result .track-text {
+  margin: 0 4px 0 6px;
+}
+
+.result:hover {
+  background: rgb(255 240 225 / 0.045);
+}
+
+.btn.add-btn {
+  min-width: 78px;
+  min-height: 36px;
+  padding: 0 11px 0 9px;
+  font-size: 13px;
+}
+
+.add-btn .icon {
+  width: 16px;
+  height: 16px;
+  color: var(--flame);
+  stroke-width: 2.6;
+}
+
+/* Already in: a statement, no longer a button to press. */
+.btn.done,
+.btn.done:hover:not(:disabled),
+.btn.done:active:not(:disabled) {
+  background: transparent;
+  color: #7fe0ab;
+  box-shadow: none;
+  filter: none;
+  transform: none;
+}
+
+.playlist-actions .btn.done {
+  padding-left: 2px;
+}
+
+.btn.done .icon {
+  color: inherit;
+}
+
+.show-all {
+  width: 100%;
+  margin-top: 4px;
+}
+
+.results-loading .skeleton-block {
+  background-image: linear-gradient(100deg, #3a343e 35%, #4b4450 50%, #3a343e 65%);
+  border-radius: 8px;
+}
+
+.results-loading .track {
+  padding: 0;
+}
+
+.results-loading .track-text .skeleton-block {
+  width: 70%;
+  height: 12px;
+  border-radius: 5px;
+}
+
+.results-loading .track-text .skeleton-block + .skeleton-block {
+  width: 38%;
+  height: 10px;
+  margin-top: 4px;
+}
+
+.results-loading .track-text {
+  margin-left: 6px;
+}
+
+.icon-btn.wide-only {
+  display: none;
+}
+
+@container finder (min-width: 560px) {
+  .icon-btn.wide-only {
+    display: inline-grid;
+  }
+}
+
+/* ── Up next ── */
+
+.queue {
+  container: queue / inline-size;
+  padding: 16px 10px 10px;
+}
+
+.queue-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 42px;
+  margin-bottom: 8px;
+  padding: 0 0 0 6px;
+}
+
+.queue-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.queue-head .btn {
+  padding: 0 10px;
+}
+
+.queue-head:has(.muted:empty) {
+  min-height: 0;
+}
+
+.queue-title h3:focus {
+  outline: none;
+}
+
+.queue-list {
+  position: relative;
+}
+
+.queue-row {
+  gap: 0;
+  /* Rows far off screen cost nothing, which keeps 500 songs smooth. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 60px;
+  scroll-margin: 130px 0 90px;
+}
+
+.queue-row:hover {
+  background: rgb(255 240 225 / 0.045);
+}
+
+.queue-row .art {
+  margin: 0 11px 0 2px;
+}
+
+.queue-row.pending .art,
+.queue-row.pending .track-text {
+  opacity: 0.55;
+}
+
+/* Rows clip what's drawn outside them, so focus rings go inside. */
+.queue-row :focus-visible {
+  outline-offset: -2px;
+}
+
+.handle {
+  width: 28px;
+  cursor: grab;
+  touch-action: none;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
+.icon-btn.handle:hover {
+  background: none;
+}
+
+.readonly .handle {
+  display: none;
+}
+
+.readonly .queue-row .art {
+  margin-left: 6px;
+}
+
+.readonly .queue-head .btn,
+.readonly .queue-row > .icon-btn,
+.readonly .quick {
+  display: none;
+}
+
+.track-by {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 1 auto;
+  min-width: 42px;
+  max-width: 50%;
+}
+
+.track-by .avatar {
+  width: 16px;
+  height: 16px;
+  font-size: 9px;
+}
+
+.track-by > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.track-by.mine {
+  flex-shrink: 0;
+  color: #ffb765;
+  font-weight: 700;
+}
+
+.track-by.mine .avatar {
+  box-shadow: 0 0 0 1.5px var(--flame);
+}
+
+.queue-row .track-author {
+  flex: 0 1 auto;
+}
+
+.track-eta {
+  flex: none;
+  margin-left: 10px;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@container queue (max-width: 400px) {
+  .queue-row .track-eta {
+    display: none;
+  }
+}
+
+.quick {
+  display: none;
+  flex: none;
+  margin-left: 6px;
+}
+
+.queue-row > .icon-btn:last-child {
+  margin-left: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .queue-list:not(.dragging) .queue-row:hover .quick {
+    display: inline-flex;
+  }
+
+  .music > :not(.readonly) > .queue-list:not(.dragging) .queue-row:hover .track-eta {
+    display: none;
+  }
+
+  .readonly .queue-row:hover .quick {
+    display: none !important;
+  }
+}
+
+.queue-list.dragging,
+.queue-list.dragging .handle {
+  cursor: grabbing;
+}
+
+.queue-list.dragging {
+  user-select: none;
+}
+
+.queue-list.dragging .queue-row:not(.lifted) {
+  background: none;
+  transition: transform 0.16s var(--ease);
+}
+
+.queue-row.lifted {
+  position: relative;
+  z-index: 2;
+  background: linear-gradient(180deg, #48404e, #3a3340);
+  box-shadow: 0 0 0 1px var(--flame), 0 14px 28px -8px rgb(0 0 0 / 0.8);
+}
+
+/* Where it lands. */
+.drop-slot {
+  position: absolute;
+  inset: 0 0 auto;
+  border: 2px dashed rgb(253 134 18 / 0.55);
+  border-radius: 10px;
+  background: var(--well);
+  pointer-events: none;
+}
+
+.queue-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 26px 16px 30px;
+  text-align: center;
+}
+
+.queue-empty .icon {
+  width: 26px;
+  height: 26px;
+  margin-bottom: 8px;
+  color: var(--text-muted);
+}
+
+.queue-empty p:not(.muted) {
+  font-weight: 700;
+}
+
+/* ── Menu ── */
+
+.menu {
+  position: fixed;
+  z-index: 30;
+  width: max-content;
+  min-width: 190px;
+  max-width: calc(100vw - 16px);
+  padding: 5px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: #352f3a;
+  box-shadow: var(--shadow-high);
+  animation: menu-in 0.14s var(--ease);
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  min-height: 38px;
+  padding: 0 12px 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.menu-item .icon {
+  color: var(--text-muted);
+}
+
+.menu-item:hover,
+.menu-item:focus-visible {
+  outline-offset: -2px;
+  background: rgb(255 245 235 / 0.1);
+}
+
+.menu-item.danger,
+.menu-item.danger .icon {
+  color: #ff8f87;
+}
+
+.menu-item[aria-disabled="true"] {
+  opacity: 0.45;
+}
+
+/* ── Controls that stay within reach ── */
+
+.mini {
+  position: fixed;
+  right: calc(12px + var(--inset-right));
+  bottom: calc(12px + var(--inset-bottom));
+  left: calc(12px + var(--inset-left));
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 560px;
+  height: 60px;
+  margin: 0 auto;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  background: rgb(52 46 57 / 0.94);
+  backdrop-filter: blur(14px);
+  box-shadow: var(--shadow-high);
+  animation: mini-in 0.25s var(--ease);
+}
+
+@keyframes mini-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+
+.mini-song {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  text-align: left;
+}
+
+.mini-queue {
+  flex: none;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: none;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.mini-queue:hover {
+  background: rgb(255 245 235 / 0.09);
+  color: var(--text);
+}
+
+.mini .icon-btn {
+  width: 42px;
+  height: 42px;
+}
+
+.mini .icon-btn .icon {
+  width: 21px;
+  height: 21px;
+}
+
+.icon-btn.mini-play,
+.icon-btn.mini-play:hover {
+  border-radius: 50%;
+  background: var(--fire);
+  color: var(--on-flame);
+}
+
+.mini-play .icon path {
+  fill: currentColor;
+}
+
+/* ── Side by side: the finder stays put while the queue scrolls ── */
+
+@media (min-width: 860px) {
+  .music {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .music > .page-head,
+  .music > .music-notice,
+  .music > .now,
+  .music.nothing-on > .finder {
+    grid-column: 1 / -1;
+  }
+
+  .music:not(.nothing-on) > .finder {
+    position: sticky;
+    top: calc(73px + var(--inset-top));
+    max-height: calc(100dvh - 90px - var(--inset-top) - var(--inset-bottom));
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+
+  .music.has-mini:not(.nothing-on) > .finder {
+    max-height: calc(100dvh - 162px - var(--inset-top) - var(--inset-bottom));
+  }
+
+  .music:not(.nothing-on) .recent-card:nth-child(n + 7) {
+    display: none;
+  }
+}
+
+/* One column: recent songs become a strip, so the queue isn't pushed away. */
+@media (max-width: 859px) {
+  .music:not(.nothing-on) .recent-grid {
+    display: flex;
+    gap: 12px;
+    margin: 0 -16px;
+    padding: 2px 16px 6px;
+    overflow-x: auto;
+    scroll-padding: 0 16px;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+  }
+
+  .music:not(.nothing-on) .recent-card {
+    flex: 0 0 142px;
+    scroll-snap-align: start;
+  }
+}
+
+/* ── Phones and the side panel ── */
+
+@media (max-width: 640px) {
+  .music {
+    gap: 14px;
+  }
+
+  .music > .page-head {
+    margin-bottom: 0;
+  }
+
+  .now {
+    gap: 14px;
+    padding: 14px;
+  }
+
+  .now-bottom {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px 12px;
+  }
+
+  .transport {
+    grid-area: 1 / 1 / 2 / -1;
+    justify-self: center;
+    gap: 10px;
+  }
+
+  .now-art .art {
+    height: 104px;
+    aspect-ratio: 1;
+  }
+
+  .now-title {
+    margin: 3px 0 2px;
+    font-size: 18px;
+  }
+
+  .now-author {
+    font-size: 14px;
+  }
+
+  .now-by {
+    margin-top: 6px;
+  }
+
+  .volume {
+    grid-area: 2 / 2;
+    width: 100%;
+    max-width: 230px;
+  }
+
+  .now-stop {
+    grid-area: 2 / 1;
+    margin-left: -10px;
+    padding: 0 10px;
+  }
+
+  .now-follow {
+    flex-wrap: wrap;
+  }
+
+  .now-follow > div {
+    flex-basis: calc(100% - 40px);
+  }
+
+  .now-follow .btn {
+    width: 100%;
+  }
+
+  .finder {
+    padding: 14px;
+  }
+
+  /* The field needs the width: only icons beside it, and one magnifier is enough. */
+  .finder-form .btn[type="submit"] {
+    min-width: 46px;
+    padding: 0;
+  }
+
+  .finder-form .btn[type="submit"] > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .finder:not(.searching) .finder-form .btn[type="submit"] .icon {
+    display: block;
+  }
+
+  .finder-form .search > .icon {
+    display: none;
+  }
+
+  .finder-form .search input {
+    padding: 0 12px;
+  }
+
+  .finder-form .search:has(.search-clear:not([hidden])) input {
+    padding: 0 42px 0 12px;
+  }
+
+  .nothing-on .finder {
+    padding: 24px 14px 18px;
+  }
+
+  .nothing-on .finder-title {
+    font-size: 22px;
+  }
+
+  .nothing-on .recent-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .music:not(.nothing-on) .recent-grid {
+    margin: 0 -14px;
+    padding-inline: 14px;
+    scroll-padding: 0 14px;
+  }
+
+  .spotify {
+    flex-wrap: wrap;
+  }
+
+  .spotify-text {
+    flex-basis: calc(100% - 40px);
+  }
+
+  .spotify .btn {
+    width: 100%;
+  }
+
+  .icon-btn {
+    width: 40px;
+    height: 42px;
+  }
+
+  .queue {
+    padding: 14px 4px 6px;
+  }
+
+  .queue-head {
+    padding: 0 6px 0 10px;
+  }
+
+  .track,
+  .queue-row {
+    height: 62px;
+  }
+
+  .queue-row {
+    padding: 0;
+    contain-intrinsic-size: auto 62px;
+  }
+
+  .queue-row .art {
+    margin: 0 10px 0 0;
+  }
+
+  .queue-row .track-eta {
+    display: none;
+  }
+
+  .queue-row > .icon-btn:last-child {
+    margin-left: 0;
+  }
+
+  .btn.add-btn {
+    min-height: 40px;
+  }
+
+  .menu-item {
+    min-height: 46px;
+  }
+
+  .mini-queue {
+    display: none;
+  }
+}
+
+/* Below this a labelled "Add" leaves no room for the title. */
+@media (max-width: 400px) {
+  .btn.add-btn {
+    min-width: 42px;
+    padding: 0;
+  }
+
+  .add-btn .icon {
+    width: 19px;
+    height: 19px;
+  }
+
+  .add-btn > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .now-art .art {
+    height: 92px;
+  }
+
+}
+
+/* The slider needs the room more than its number does. */
+@media (max-width: 350px) {
+  .volume-value {
+    display: none;
+  }
+}
+
+/* A phone on its side: the panel must leave room for the rest. */
+@media (max-height: 480px) and (min-width: 641px) {
+  .now {
+    gap: 12px 18px;
+    padding: 14px;
+  }
+
+  .now-art .art {
+    height: 104px;
+  }
+
+  .now-title {
+    font-size: 19px;
+  }
+
+  .now-by {
+    margin-top: 5px;
+  }
+
+  .icon-btn {
+    width: 40px;
+    height: 42px;
+  }
+}

@@ -189,3 +189,136 @@ export function getServers(token: string): Promise<GameServerList> {
 export function powerServer(token: string, serverId: string, signal: PowerSignal): Promise<{ message: string }> {
   return postJson<{ message: string }>(`/members/servers/${encodeURIComponent(serverId)}/power`, { signal }, token);
 }
+
+export type LoopMode = "off" | "track" | "queue";
+
+export interface MusicPerson {
+  id: string;
+  name: string;
+  /** Discord avatar hash, null for the default avatar. */
+  avatar: string | null;
+}
+
+export interface MusicTrack {
+  /** Opaque; stable for this queue entry or search result. */
+  id: string;
+  title: string;
+  author: string | null;
+  /** The page it was found on. */
+  url: string;
+  /** Seconds; null when unknown or live. */
+  duration: number | null;
+  isLive: boolean;
+  /** Art is at /api/activity/images/track/:id. */
+  hasArt: boolean;
+}
+
+export interface QueuedTrack extends MusicTrack {
+  requestedBy: MusicPerson;
+}
+
+export interface MusicState {
+  /** The bot's voice channel; null when no player is running. */
+  channel: { id: string; name: string } | null;
+  /** At most 20 of them; listenerCount has the total. */
+  listeners: MusicPerson[];
+  listenerCount: number;
+  /** null = connected but idle, or no player. */
+  current: QueuedTrack | null;
+  /** Into `current`, when the response was made. */
+  positionMs: number;
+  paused: boolean;
+  /** The song's stream is still starting; the position isn't moving yet. */
+  loading: boolean;
+  /** 1-150 */
+  volume: number;
+  loop: LoopMode;
+  /** Whose Spotify the player follows. The queue waits, and skipping is refused meanwhile. */
+  follow: MusicPerson | null;
+  /** null = unchanged since the queueRev that was sent along. */
+  queue: QueuedTrack[] | null;
+  queueRev: string;
+  queueLength: number;
+  /** Sum of the known durations. */
+  queueSeconds: number;
+  maxQueue: number;
+  /** Last played, newest first, unique by url. */
+  recent: MusicTrack[];
+  you: {
+    /** The viewer's own voice channel. */
+    channel: { id: string; name: string } | null;
+    /** A player is running and the viewer is in its channel. */
+    canControl: boolean;
+    canAdd: boolean;
+    /** What to do when canAdd is false, else null. */
+    hint: string | null;
+    /** What the viewer's Discord status shows them playing. */
+    spotify: { title: string; artists: string } | null;
+  };
+}
+
+/** `message` is a short confirmation, or null when the change speaks for itself. */
+export interface MusicReply {
+  message: string | null;
+  state: MusicState;
+}
+
+export interface MusicSearch {
+  results: MusicTrack[];
+  /** Set when a playlist link was looked up. */
+  playlistTitle: string | null;
+}
+
+export type MusicPlacement = "end" | "next" | "now";
+
+export type MusicControl =
+  /** `value`: the song meant to be skipped, so two people pressing it at once skip only one. */
+  | { action: "skip"; value: string }
+  | { action: "pause" | "resume" | "stop" | "shuffle" | "clear" | "follow" | "unfollow" }
+  | { action: "volume"; value: number }
+  | { action: "loop"; value: LoopMode };
+
+/** GET /members/music — the player as it is now; send the last queueRev to skip an unchanged queue. */
+export function getMusic(token: string, queueRev?: string, signal?: AbortSignal): Promise<MusicState> {
+  const query = queueRev ? `?queueRev=${encodeURIComponent(queueRev)}` : "";
+  return getJson<MusicState>(`/members/music${query}`, token, signal);
+}
+
+/** GET /members/music/search — words or a link; takes a few seconds. 429 while another search of yours runs. */
+export function searchMusic(token: string, query: string, signal?: AbortSignal): Promise<MusicSearch> {
+  return getJson<MusicSearch>(`/members/music/search?q=${encodeURIComponent(query)}`, token, signal);
+}
+
+function postMusic(token: string, path: string, body: unknown, signal?: AbortSignal): Promise<MusicReply> {
+  return postJson<MusicReply>(`/members/music/${path}`, body, token, signal);
+}
+
+/** POST /members/music/queue — joins the viewer's channel when no player runs, which takes a few seconds. */
+export function addMusic(
+  token: string,
+  trackIds: string[],
+  placement: MusicPlacement,
+  signal?: AbortSignal
+): Promise<MusicReply> {
+  return postMusic(token, "queue", { trackIds, placement }, signal);
+}
+
+/** POST /members/music/queue/move — in front of `beforeId`, or to the end when null. */
+export function moveMusic(token: string, id: string, beforeId: string | null, signal?: AbortSignal): Promise<MusicReply> {
+  return postMusic(token, "queue/move", { id, beforeId }, signal);
+}
+
+/** POST /members/music/queue/remove */
+export function removeMusic(token: string, id: string, signal?: AbortSignal): Promise<MusicReply> {
+  return postMusic(token, "queue/remove", { id }, signal);
+}
+
+/** POST /members/music/queue/play — jump to a queued song, skipping the current one. */
+export function playQueued(token: string, id: string, signal?: AbortSignal): Promise<MusicReply> {
+  return postMusic(token, "queue/play", { id }, signal);
+}
+
+/** POST /members/music/control — transport, volume, loop and following Spotify. */
+export function controlMusic(token: string, control: MusicControl, signal?: AbortSignal): Promise<MusicReply> {
+  return postMusic(token, "control", control, signal);
+}

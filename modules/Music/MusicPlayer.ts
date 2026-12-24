@@ -27,6 +27,7 @@ import {
   createTrackStream,
   friendlyError,
 } from "./MusicSource";
+import { hasTrackId } from "./TrackRegistry";
 import { endedPayload, escapeMarkdown, followWaitingPayload, nowPlayingPayload } from "./MusicEmbeds";
 import type { SpotifyFollow } from "./SpotifyFollow";
 
@@ -35,7 +36,9 @@ const log = createLogger("MusicPlayer");
 export type LoopMode = "off" | "track" | "queue";
 
 export const MAX_QUEUE = 500;
-const DEFAULT_VOLUME = 50;
+export const MAX_RECENT = 12;
+export const DEFAULT_VOLUME = 50;
+const JOIN_TIMEOUT_MS = 20_000;
 /** Leave after the queue has been empty this long. */
 const IDLE_LEAVE_MS = 5 * 60_000;
 /** Leave after being alone in the channel this long. */
@@ -56,6 +59,8 @@ const DEFAULT_FOLLOW_LEAD_MS = 5_000;
 const MAX_FOLLOW_LEAD_MS = 12_000;
 
 const players = new Map<string, GuildMusicPlayer>();
+/** Last played songs per guild, newest first. Outlives the player, not a restart. */
+const recentByGuild = new Map<string, Track[]>();
 
 /** One per guild: the voice connection, the queue and the now-playing message. */
 export class GuildMusicPlayer {
@@ -67,6 +72,10 @@ export class GuildMusicPlayer {
   /** Set while following someone's Spotify; the queue waits until it's cleared. */
   follow: SpotifyFollow | null = null;
 
+  /** Settles once the voice connection is up, or rejects when that failed. */
+  private ready: Promise<void> = Promise.resolve();
+  /** Ends the wait for the connection when the music is stopped meanwhile. */
+  private readonly joining = new AbortController();
   private readonly connection: VoiceConnection;
   private readonly player: AudioPlayer;
   private textChannel: GuildTextBasedChannel;
@@ -84,6 +93,8 @@ export class GuildMusicPlayer {
   private retriedCurrent = false;
   /** Pause asked for while the track was still loading; applied once it plays. */
   private pendingPause = false;
+  /** Last track added to the recent songs, so resuming it doesn't add it again. */
+  private lastRecorded: Track | null = null;
   private destroyed = false;
   private idleTimer: NodeJS.Timeout | null = null;
   private aloneTimer: NodeJS.Timeout | null = null;
@@ -95,13 +106,22 @@ export class GuildMusicPlayer {
     return players.get(guildId);
   }
 
+  /** The guild's last played songs, newest first, each link once. */
+  static recent(guildId: string): readonly Track[] {
+    return recentByGuild.get(guildId) ?? [];
+  }
+
   /** Joins `channel` (or returns the guild's existing player). */
   static async connect(
     channel: VoiceBasedChannel,
     textChannel: GuildTextBasedChannel
   ): Promise<GuildMusicPlayer> {
     const existing = players.get(channel.guild.id);
-    if (existing) return existing;
+    if (existing) {
+      // Someone else's request may still be joining; if that fails, this one did too.
+      await existing.untilUsable();
+      return existing;
+    }
 
     const connection = joinVoiceChannel({
       channelId: channel.id,
@@ -112,15 +132,30 @@ export class GuildMusicPlayer {
     const music = new GuildMusicPlayer(connection, textChannel);
     players.set(channel.guild.id, music);
 
-    try {
-      await entersState(connection, VoiceConnectionStatus.Ready, 20_000);
-    } catch (err) {
-      log.error("Voice connection did not become ready", err);
-      music.destroy();
-      throw new MusicSourceError("I couldn't connect to your voice channel. Try again in a moment.");
-    }
+    music.ready = music.untilReady();
+    await music.untilUsable();
+    // Leaves if whoever asked for it ends up adding nothing.
+    if (!music.current) music.startIdleTimer();
     log.info(`Joined voice channel ${channel.name} in ${channel.guild.name}`);
     return music;
+  }
+
+  private async untilReady() {
+    try {
+      const signal = AbortSignal.any([this.joining.signal, AbortSignal.timeout(JOIN_TIMEOUT_MS)]);
+      await entersState(this.connection, VoiceConnectionStatus.Ready, signal);
+    } catch (err) {
+      // Stopped on purpose; untilUsable() says so.
+      if (this.destroyed) return;
+      log.error("Voice connection did not become ready", err);
+      this.destroy();
+      throw new MusicSourceError("I couldn't connect to your voice channel. Try again in a moment.");
+    }
+  }
+
+  private async untilUsable() {
+    await this.ready;
+    if (this.destroyed) throw new MusicSourceError("The music was stopped before it could start. Try again.");
   }
 
   /** Routed from events/voiceStateUpdate.ts. */
@@ -147,6 +182,10 @@ export class GuildMusicPlayer {
         const lag = Date.now() - this.followStreamStartedAt;
         this.followLeadMs = Math.min(MAX_FOLLOW_LEAD_MS, Math.max(0, lag));
         this.followStreamStartedAt = null;
+      }
+      // A stream that ends without any audio passes through Playing too.
+      if (newState.status === AudioPlayerStatus.Playing && newState.resource.playStream.readableLength > 0) {
+        this.recordRecent();
       }
       if (newState.status === AudioPlayerStatus.Playing && this.pendingPause) {
         this.pendingPause = false;
@@ -228,9 +267,80 @@ export class GuildMusicPlayer {
     this.queue.push(...added);
     this.clearIdleTimer();
     if (!this.current) this.playNext();
-    else if (moved) this.updateMessage(nowPlayingPayload(this), "repost");
-    else this.refreshNowPlaying();
+    else {
+      this.dropStalePrefetch();
+      if (moved) this.updateMessage(nowPlayingPayload(this), "repost");
+      else this.refreshNowPlaying();
+    }
     return added.length;
+  }
+
+  /** Like enqueue(), but in front of the songs already waiting. */
+  enqueueNext(tracks: Track[]): number {
+    const added = tracks.slice(0, Math.max(0, MAX_QUEUE - this.queue.length));
+    if (added.length === 0) return 0;
+    this.queue.unshift(...added);
+    this.clearIdleTimer();
+    if (!this.current) this.playNext();
+    else this.queueChanged();
+    return added.length;
+  }
+
+  /**
+   * Skips to the first track and puts the rest right after it; returns how many
+   * fit. Like skip(), not for while following Spotify.
+   */
+  enqueueNow(tracks: Track[]): number {
+    // The first one takes the current song's place, unless that goes back into the queue.
+    const freed = this.current && this.loop === "queue" ? 0 : 1;
+    const added = tracks.slice(0, Math.max(0, MAX_QUEUE - this.queue.length + freed));
+    if (added.length === 0) return 0;
+    this.queue.unshift(...added);
+    this.skipToHead();
+    return added.length;
+  }
+
+  /**
+   * Skips to a queued track; the others keep their place. Returns it, or null
+   * if it's no longer queued. Like skip(), not for while following Spotify.
+   */
+  jumpTo(id: string): Track | null {
+    const track = this.takeOut(id);
+    if (!track) return null;
+    this.queue.unshift(track);
+    this.skipToHead();
+    return track;
+  }
+
+  /** Moves a queued track before another one, or to the end; false if either is no longer queued. */
+  move(id: string, beforeId: string | null): boolean {
+    if (beforeId !== null && !this.queue.some((t) => hasTrackId(t, beforeId))) return false;
+    if (id === beforeId) return true;
+    const track = this.takeOut(id);
+    if (!track) return false;
+    const target = beforeId === null ? this.queue.length : this.queue.findIndex((t) => hasTrackId(t, beforeId));
+    this.queue.splice(target, 0, track);
+    this.queueChanged();
+    return true;
+  }
+
+  /** Removes a queued track; returns it, or null if it's no longer queued. */
+  removeById(id: string): Track | null {
+    const track = this.takeOut(id);
+    if (track) this.queueChanged();
+    return track;
+  }
+
+  private takeOut(id: string): Track | null {
+    const index = this.queue.findIndex((t) => hasTrackId(t, id));
+    return index < 0 ? null : this.queue.splice(index, 1)[0];
+  }
+
+  /** Plays the head of the queue now. For the current song and the loop modes this is a skip. */
+  private skipToHead() {
+    this.clearIdleTimer();
+    if (this.current && this.player.state.status !== AudioPlayerStatus.Idle) this.skip();
+    else this.playNext();
   }
 
   /**
@@ -323,7 +433,7 @@ export class GuildMusicPlayer {
 
   setLoop(mode: LoopMode) {
     this.loop = mode;
-    this.refreshNowPlaying();
+    this.queueChanged();
   }
 
   cycleLoop(): LoopMode {
@@ -337,21 +447,21 @@ export class GuildMusicPlayer {
       const j = Math.floor(Math.random() * (i + 1));
       [this.queue[i], this.queue[j]] = [this.queue[j], this.queue[i]];
     }
-    this.refreshNowPlaying();
+    this.queueChanged();
   }
 
   /** Removes the track at 1-based queue position; returns it, or null if out of range. */
   remove(position: number): Track | null {
     if (position < 1 || position > this.queue.length) return null;
     const [track] = this.queue.splice(position - 1, 1);
-    this.refreshNowPlaying();
+    this.queueChanged();
     return track;
   }
 
   clearQueue(): number {
     const count = this.queue.length;
     this.queue = [];
-    this.refreshNowPlaying();
+    this.queueChanged();
     return count;
   }
 
@@ -359,6 +469,7 @@ export class GuildMusicPlayer {
   destroy(farewell?: string) {
     if (this.destroyed) return;
     this.destroyed = true;
+    this.joining.abort();
     players.delete(this.guildId);
     this.clearIdleTimer();
     this.clearAloneTimer();
@@ -411,6 +522,8 @@ export class GuildMusicPlayer {
     const previous = this.current;
     // While following Spotify, Spotify decides what's next; loop modes wait.
     if (previous && !previousFailed && !this.follow && !this.pendingNow) {
+      // Followed until just now: from the queue it plays from its beginning.
+      delete previous.startedAt;
       // Looping a track survives its natural end but not a skip.
       if (this.loop === "track" && !this.skipping) this.queue.unshift(previous);
       else if (this.loop === "queue") this.queue.push(previous);
@@ -474,12 +587,35 @@ export class GuildMusicPlayer {
     if (track.isLive || track.duration == null) return;
     if (track.duration * 1000 - this.position > PREFETCH_MS) return;
     const next = this.upcoming();
-    if (next) this.prefetched = { track: next, stream: createTrackStream(next) };
+    if (!next) return;
+    // The queue plays from the beginning, also a song that was followed on Spotify until just now.
+    this.prefetched = { track: next, stream: createTrackStream({ ...next, startedAt: undefined }) };
   }
 
   private dropPrefetch() {
     this.prefetched?.stream.kill();
     this.prefetched = null;
+  }
+
+  /** Another track became the next one, so that one has to be prefetched instead. */
+  private dropStalePrefetch() {
+    if (this.prefetched && this.prefetched.track !== this.upcoming()) this.dropPrefetch();
+  }
+
+  private queueChanged() {
+    this.dropStalePrefetch();
+    this.refreshNowPlaying();
+  }
+
+  /** Puts the current track at the top of the recent songs, once it is really playing. */
+  private recordRecent() {
+    const track = this.current;
+    if (!track || track === this.lastRecorded) return;
+    this.lastRecorded = track;
+    // A copy: the original can be queued again, and a followed song's start time moves.
+    const { startedAt: _, ...copy } = track;
+    const others = (recentByGuild.get(this.guildId) ?? []).filter((t) => t.url !== track.url);
+    recentByGuild.set(this.guildId, [copy, ...others].slice(0, MAX_RECENT));
   }
 
   /** Re-renders the current now-playing message in place. */

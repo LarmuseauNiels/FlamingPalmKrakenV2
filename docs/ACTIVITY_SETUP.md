@@ -74,8 +74,9 @@ and a more reliable answer.
    > the deployed build predates this change or the mapping target is off.
 
 3. **Images need no mapping.** The CSP blocks every host but our own, so the
-   API fetches reward art and Discord avatars for the page
-   (`/api/activity/images/reward/:id`, `/api/activity/images/avatar/:userId/:hash`).
+   API fetches reward art, Discord avatars and song thumbnails for the page
+   (`/api/activity/images/reward/:id`, `/api/activity/images/avatar/:userId/:hash`,
+   `/api/activity/images/track/:id`).
    They ride on the same root mapping as everything else.
 
 4. Set `ACTIVITY_ENABLED=true` in the CapRover app config; the restart that

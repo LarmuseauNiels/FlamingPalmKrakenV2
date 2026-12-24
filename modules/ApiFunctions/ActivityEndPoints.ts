@@ -5,6 +5,8 @@ import path from "path";
 import { jsonify, signAuthToken } from "./Helpers";
 import { requiredEnv } from "../../utils/config";
 import { createLogger } from "../../utils/logger";
+import { fetchPublic } from "../../utils/publicUrl";
+import { findTrack } from "../Music/MusicService";
 
 const log = createLogger("ActivityEndPoints");
 
@@ -151,6 +153,23 @@ export function activityEndPoints(app: Express) {
     }
   });
 
+  // GET /api/activity/images/track/:id — a song's thumbnail, by the id the
+  // music endpoints gave it. The URL came from whatever site the song is on, so
+  // unlike the two above it could point anywhere: fetchPublic() keeps it (and
+  // its redirects) out of our own network.
+  app.get(apiPrefix + "images/track/:id", async function (req, res) {
+    const thumbnail = findTrack(req.params.id)?.thumbnail;
+    if (!thumbnail) return res.sendStatus(404);
+    try {
+      const image = await fetchPublic(thumbnail, HTTP_TIMEOUT_MS, IMAGE_MAX_BYTES);
+      if (!image.ok) return res.sendStatus(404);
+      relayImage(image.contentType ?? "", image.body, thumbnail, res);
+    } catch (err) {
+      log.warn(`Track art fetch failed for ${thumbnail.slice(0, 200)}:`, (err as Error)?.message);
+      if (!res.headersSent) res.sendStatus(404);
+    }
+  });
+
   // Static hosting for the built SPA.
   //
   // Discord loads an Activity from the ROOT of the domain named in the root URL
@@ -258,20 +277,25 @@ async function sendProxiedImage(url: string, res: express.Response): Promise<voi
     return;
   }
 
-  const type = String(upstream.headers["content-type"] ?? "");
+  relayImage(String(upstream.headers["content-type"] ?? ""), Buffer.from(upstream.data), url, res);
+}
+
+/** Answers with a downloaded image, or 404 when it isn't one we serve. */
+function relayImage(contentType: string, body: Buffer, source: string, res: express.Response) {
+  const type = contentType.toLowerCase();
   // SVG can carry script, and we'd be serving it from our own origin — refuse.
   if (!type.startsWith("image/") || type.includes("svg")) {
-    log.warn(`Refusing to proxy non-image (${type || "no type"}) from ${parsed.host}`);
+    log.warn(`Refusing to proxy non-image (${type || "no type"}) from ${new URL(source).host}`);
     res.sendStatus(404);
     return;
   }
 
   res.set({
     "Content-Type": type,
-    // Rewards and avatars rarely change; let the client and Discord's proxy
+    // Rewards, avatars and track art rarely change; let the client and Discord's proxy
     // cache them so each store load doesn't refetch every image through us.
     "Cache-Control": "public, max-age=86400",
     "X-Content-Type-Options": "nosniff",
   });
-  res.send(Buffer.from(upstream.data));
+  res.send(body);
 }

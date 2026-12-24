@@ -52,16 +52,17 @@ function authHeaders(token?: string): HeadersInit {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
-export async function getJson<T>(path: string, token?: string): Promise<T> {
-  const response = await request(path, { headers: authHeaders(token) });
+export async function getJson<T>(path: string, token?: string, signal?: AbortSignal): Promise<T> {
+  const response = await request(path, { headers: authHeaders(token), signal });
   return response.json() as Promise<T>;
 }
 
-export async function postJson<T>(path: string, body: unknown, token?: string): Promise<T> {
+export async function postJson<T>(path: string, body: unknown, token?: string, signal?: AbortSignal): Promise<T> {
   const response = await request(path, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...authHeaders(token) },
     body: JSON.stringify(body),
+    signal,
   });
   return response.json() as Promise<T>;
 }

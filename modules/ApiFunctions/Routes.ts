@@ -7,6 +7,7 @@ import { adminEndPoints } from "./AdminEndPoints";
 import { raidEndPoints } from "./RaidEndPoints";
 import { raidBoardEndPoints } from "./RaidBoardEndPoints";
 import { gameServerEndPoints } from "./GameServerEndPoints";
+import { musicEndPoints } from "./MusicEndPoints";
 import { activityEndPoints } from "./ActivityEndPoints";
 
 /**
@@ -24,5 +25,6 @@ export function registerApiEndPoints(app: Express) {
   raidEndPoints(app);
   raidBoardEndPoints(app);
   gameServerEndPoints(app);
+  musicEndPoints(app);
   activityEndPoints(app);
 }

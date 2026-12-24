@@ -149,6 +149,23 @@ export interface TrackStream {
   kill(): void;
 }
 
+/** Whether a query is a link to look up as-is, rather than words to search for. */
+export function isLink(query: string): boolean {
+  return /^https?:\/\//i.test(query.trim());
+}
+
+/** Searches YouTube for `query`, words only. The "ytsearch" prefix keeps them from being read as an option or a link. */
+export async function searchSongs(query: string, limit: number, requestedBy: string): Promise<Track[]> {
+  // A NUL can't be passed to a program; other control characters mean nothing in a search.
+  const words = query.replace(/[\u0000-\u001f\u007f]+/g, " ").trim();
+  if (!words) return [];
+  const info = await runJson(["-J", "--flat-playlist", "--", `ytsearch${limit}:${words}`]);
+  return ((info.entries ?? []) as any[])
+    .map((e) => toTrack(e, requestedBy))
+    .filter((t): t is Track => t !== null)
+    .slice(0, limit);
+}
+
 /**
  * Turns a /play query into tracks: a URL (video, playlist, SoundCloud, ...)
  * is resolved as-is, anything else becomes a YouTube search for one result.
@@ -158,7 +175,7 @@ export async function resolveQuery(
   requestedBy: string
 ): Promise<ResolveResult> {
   const trimmed = query.trim();
-  const isUrl = /^https?:\/\//i.test(trimmed);
+  const isUrl = isLink(trimmed);
   const target = isUrl ? await assertPublicUrl(trimmed) : `ytsearch1:${trimmed}`;
 
   const info = await runJson([
