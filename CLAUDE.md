@@ -239,6 +239,16 @@ npm --prefix activity run build   # -> activity/dist, served at /activity
 > extra dependencies). They compile with the rest of the bot and run from `bin/`.
 > Keep tested logic pure and exported — e.g. `createExclusiveRunner()` is split
 > out of `scheduleJob()` so the overlap guard is testable without a cron clock.
+>
+> Shared fakes (in-memory Prisma, Discord, the API on a local port) are in
+> `__tests__/helpers/`. A test marked `todo` describes correct behaviour the bot
+> doesn't have yet: a confirmed bug. Remove the marker when you fix it.
+>
+> `database.test.ts` checks transactions, locks and raw SQL on a real database.
+> It is skipped unless `TEST_DATABASE_URL` is set, **empties every table**, and
+> only accepts localhost/127.0.0.1 with "test" in the database name. Create the
+> schema there with `npx prisma db push`, then run
+> `node --test bin/__tests__/database.test.js`.
 
 ### Database
 ```bash
