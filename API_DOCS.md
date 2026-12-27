@@ -1453,7 +1453,7 @@ The central user record. One row per Discord guild member.
 
 Relations: `Points`, `PointHistory[]`, `Achievement_History[]`,
 `RaidAttendees[]`, `RaidAvailability[]`, `Raids[]`, `Presence[]`,
-`Profile?`, `SSReceiver?`, `SSSender?`, `VoiceConnected[]`,
+`Profile?`, `VoiceConnected[]`,
 `Refferals[]`.
 
 ---
@@ -1677,18 +1677,6 @@ Audit log of web logins via Discord OAuth.
 | `UserID` | `String?` | Discord user ID |
 | `TimeStamp` | `DateTime?` | Login timestamp |
 | `DiscordProfile` | `Json?` | Full Discord profile snapshot at login time |
-
----
-
-### Secret Santa Models
-
-#### `SSSender` / `SSReceiver` / `SSLink`
-
-Manage the Secret Santa gift exchange pairing.
-
-- `SSSender`: tracks whether a member has sent their gift (`IsSend`)
-- `SSReceiver`: stores the receiver's shipping address and store wishlist links
-- `SSLink`: confirmed pairing between a sender and receiver
 
 ---
 

@@ -37,8 +37,6 @@ model Members {
   RaidInvitesSent                       RaidInvites[]         @relation("RaidInvites_Inviter")
   Refferals_MembersToRefferals_userid   Refferals[]           @relation("MembersToRefferals_userid")
   Refferals_MembersToRefferals_refferer Refferals[]           @relation("MembersToRefferals_refferer")
-  SSReceiver                            SSReceiver?
-  SSSender                              SSSender?
   VoiceConnected                        VoiceConnected[]
 }
 
@@ -88,21 +86,6 @@ model RewardItem {
   @@index([RewardID], map: "RewardID")
 }
 
-model SSLink {
-  SenderID   String     @unique(map: "SSLink_SenderID_uindex") @db.VarChar(25)
-  ReceiverID String     @unique(map: "SSLink_RecieverID_uindex") @db.VarChar(25)
-  confirmed  Boolean?   @default(false)
-  SSReceiver SSReceiver @relation(fields: [ReceiverID], references: [ID], onUpdate: Restrict, map: "SSLink_SSReceiver_ID_fk")
-  SSSender   SSSender   @relation(fields: [SenderID], references: [ID], onUpdate: Restrict, map: "SSLink_SSSender_ID_fk")
-}
-
-model SSSender {
-  ID      String   @id @db.VarChar(25)
-  IsSend  Boolean? @default(false)
-  SSLink  SSLink?
-  Members Members  @relation(fields: [ID], references: [ID], onUpdate: Restrict, map: "SSSender_Members_ID_fk")
-}
-
 /// VoiceConnected rolled up per member per day by modules/StatsRetention.ts,
 /// so raw 15-minute samples can be deleted after STATS_RETENTION_DAYS while
 /// "last seen", the info chart and the year overview keep all history. Holds
@@ -135,15 +118,6 @@ model VoiceConnected {
   @@index([TimeStamp], map: "VoiceConnected_Timestamp")
   @@index([ID], map: "VoiceConnected_ID_index")
   @@index([ID], map: "index_name")
-}
-
-model SSReceiver {
-  ID         String   @id @db.VarChar(25)
-  Address    String   @db.Text
-  StoreLinks String   @db.Text
-  IsReceived Boolean? @default(false)
-  SSLink     SSLink?
-  Members    Members  @relation(fields: [ID], references: [ID], onUpdate: Restrict, map: "SSReceiver_Members_ID_fk")
 }
 
 model Refferals {

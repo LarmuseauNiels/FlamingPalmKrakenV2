@@ -29,7 +29,7 @@ FlamingPalmKrakenV2/
 ├── captain-definition        # CapRover Docker config (port 80, node:24-alpine)
 ├── tsconfig.json             # TypeScript config (ES2020, Node16, strict)
 ├── prisma/
-│   ├── schema.prisma         # MySQL schema (24 models)
+│   ├── schema.prisma         # MySQL schema (21 models)
 │   └── migrations/           # Prisma migration history
 ├── components/
 │   ├── FpgClient.ts          # Extended Discord.js Client — core hub class
@@ -48,8 +48,7 @@ FlamingPalmKrakenV2/
 │   ├── commands/             # 21 slash command handlers
 │   ├── buttons/              # 12 button interaction handlers
 │   ├── selects/              # 4 select menu handlers
-│   ├── contextmenus/         # 3 right-click context menu handlers
-│   └── disabledCommands/     # Archived/disabled commands, e.g. SecretSanta (not loaded, excluded from tsc)
+│   └── contextmenus/         # 3 right-click context menu handlers
 ├── activity/                 # Discord Activity SPA (Vite + TS) — see docs/ACTIVITY_SETUP.md
 │   └── src/                  # shell.ts (tab bar) + features/<name>.ts per tab; builds to activity/dist
 ├── modules/
@@ -370,7 +369,7 @@ With `discord_channel`, the channel name gets the player count as a suffix (`val
   only right after code that guarantees the value, with a comment saying why.
 - Target: ES2020, module resolution: Node16
 - Global declarations for `client` and `bugsnag` are in `index.ts`; `Express.User` (the JWT payload, `AuthUser`, incl. the optional `isAdmin` claim) is declared in `ApiFunctions/Helpers.ts`
-- `allowJs` + `checkJs` are on, but the only live plain-JS file is `prisma/migrate-deploy.js` (run with `node` directly, before the build); the JS under `disabledCommands/SecretSanta/` is excluded from the build
+- `allowJs` + `checkJs` are on, but the only live plain-JS file is `prisma/migrate-deploy.js` (run with `node` directly, before the build)
 
 ### Error Handling
 Always use the custom logger, not `console.log`:
@@ -522,9 +521,8 @@ Key models and their purpose:
 3. **Not deferring long interactions** — Discord times out after 3 seconds; always `deferReply` before async DB work.
 4. **Using `console.log` instead of `logger`** — errors won't reach Bugsnag in production.
 5. **Handler `name` mismatches** — the `name` in a handler must exactly match the Discord command name or button `customId`.
-6. **`disabledCommands/` directory** — files here are intentionally not loaded; don't move files there expecting them to work.
-7. **Forgetting the Activity is a separate build** — `activity/` has its own
+6. **Forgetting the Activity is a separate build** — `activity/` has its own
    `package.json` and is excluded from the bot's `tsconfig.json`. `npm run build`
    at the root does not build it; `captain-definition` builds it separately.
-8. **Editing API endpoints without updating `API_DOCS.md`** — whenever you add, remove, or change a field or behaviour in any endpoint under `modules/ApiFunctions/`, update the corresponding section in `API_DOCS.md` to keep the docs in sync.
-9. **Registering an API route outside `registerApiEndPoints()`** (`ApiFunctions/Routes.ts`) — `__tests__/adminRoutes.test.ts` only sees routes registered there, so an admin route added elsewhere escapes its check.
+7. **Editing API endpoints without updating `API_DOCS.md`** — whenever you add, remove, or change a field or behaviour in any endpoint under `modules/ApiFunctions/`, update the corresponding section in `API_DOCS.md` to keep the docs in sync.
+8. **Registering an API route outside `registerApiEndPoints()`** (`ApiFunctions/Routes.ts`) — `__tests__/adminRoutes.test.ts` only sees routes registered there, so an admin route added elsewhere escapes its check.

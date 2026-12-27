@@ -138,8 +138,7 @@ FlamingPalmKrakenV2/
 │   ├── commands/             # 21 slash command handlers
 │   ├── buttons/              # 12 button interaction handlers
 │   ├── selects/              # 4 select menu handlers
-│   ├── contextmenus/         # 3 right-click context menu handlers
-│   └── disabledCommands/     # Archived/disabled commands (not loaded)
+│   └── contextmenus/         # 3 right-click context menu handlers
 ├── modules/
 │   ├── RaidModule.ts         # Raid CRUD and attendance
 │   ├── RaidScheduler.ts      # Scheduling lifecycle
