@@ -64,7 +64,7 @@ FlamingPalmKrakenV2/
 │   ├── ValheimPlayerLog.ts   # Valheim online-player tracking from the Pelican console websocket
 │   ├── ChannelUpdates.ts     # Update-channel helper (profile/raid messages)
 │   ├── SparkReminder.ts      # Weekly DM reminder to admins about Saturday Spark points
-│   ├── RaidReminders.ts      # Raid reminder DMs to attendees: 1 day, 2 hours and 30 min ahead (cron, each once per raid)
+│   ├── RaidReminders.ts      # Raid reminder DMs to attendees: 1 day and 30 min ahead (cron, each once per raid)
 │   ├── YearReview.ts         # A member's year in numbers, for the AI's "review my year"
 │   ├── TimezonePrompt.ts     # One-click timezone picker (locale-hinted select menu)
 │   ├── Music/                # Voice music player — see "Music Player" below
@@ -179,7 +179,7 @@ const raids = await global.client.prisma.raids.findMany(...);
 | `DISABLE` | Set to skip startup (optional) |
 | `REGISTER_COMMANDS_ON_START` | `false` to stop the bot overwriting Discord's commands on start, e.g. a local test bot sharing the production app (optional, default on) |
 | `ACTIVITY_ENABLED` | `true` to register the Activity entry point command and show the in-Discord store button (optional, default off). Also adds "Open raid board" links to scheduling DMs/LFG and replaces full menu re-sends on new time suggestions with a short notice |
-| `RAID_REMINDER_MINUTES` | Minutes before a scheduled raid that attendees get the "starts soon" DM, after the fixed ones 1 day and 2 hours ahead (optional, default 30) |
+| `RAID_REMINDER_MINUTES` | Minutes before a scheduled raid that attendees get the "starts soon" DM, after the fixed one 1 day ahead (optional, default 30) |
 | `RAID_EXPIRY_DAYS` | Days without activity (sign-up, leave, vote, time suggestion) after which an Open/Scheduling raid expires to Status 4 (optional, default 21) |
 | `RAID_VOICE_CHANNEL_ID` | Voice channel linked in raid reminders (optional; falls back to the LFG channel) |
 | `GOOGLE_CALENDAR_ID` | Google Calendar that confirmed raids are added to — the "Flaming Palm" calendar is `3k8144vff7vu2rt7bh3redcn4c@group.calendar.google.com` (optional; off when unset) |
@@ -466,7 +466,7 @@ handler are reported and answered with an ephemeral error message by `interactio
 | `modules/WebApi.ts` | Express app, Passport OAuth, JWT auth middleware |
 | `modules/PelicanStatusMonitor.ts` | Pelican panel game server status + Discord embeds. Last backups are cached for 10 minutes per server (`BACKUP_CACHE_TTL_MS`) |
 | `modules/SparkReminder.ts` | Saturday 21:00 Europe/Brussels DM reminder to `ADMIN_IDS` |
-| `modules/RaidReminders.ts` | Every minute: DMs attendees 1 day, 2 hours and `RAID_REMINDER_MINUTES` before a raid (`utils/raidReminderTiers.ts`), each claimed via its own flag on `Raids`; DM failures are pinged in LFG |
+| `modules/RaidReminders.ts` | Every minute: DMs attendees 1 day and `RAID_REMINDER_MINUTES` before a raid (`utils/raidReminderTiers.ts`), each claimed via its own flag on `Raids`; DM failures are pinged in LFG |
 | `modules/TimezonePrompt.ts` | Timezone picker shown once after a first sign-up/vote (`Members.TimezonePromptedAt`) and before "Suggest Custom Time" when no timezone is set; handled by `selects/timezonePick.ts`. Zone names must be in `Intl.supportedValuesOf("timeZone")` (Node uses legacy names like `Europe/Kiev`) |
 | `modules/Music/MusicPlayer.ts` | Per-guild music player (queue, playback, now-playing message, auto-leave) |
 | `modules/ApiFunctions/` | Route handlers organized by domain |

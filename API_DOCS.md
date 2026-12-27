@@ -1578,7 +1578,7 @@ A community raid / event.
 | `CreationTime` | `DateTime?` | Creation timestamp |
 | `Status` | `Int?` | `1` = open, `2` = scheduling, `3` = scheduled, `4` = closed, cancelled or expired |
 | `DayReminderSent` | `Boolean` | Set once the reminder DM 1 day ahead went out, or was skipped because the raid was booked later than that |
-| `HoursReminderSent` | `Boolean` | Same, for the reminder 2 hours ahead |
+| `HoursReminderSent` | `Boolean` | Unused: the reminder 2 hours ahead was removed |
 | `ReminderSent` | `Boolean` | Set once the "starts soon" DM went out |
 | `LastActivity` | `DateTime` | Last sign-up, leave, vote or time suggestion; drives expiry after `RAID_EXPIRY_DAYS` |
 

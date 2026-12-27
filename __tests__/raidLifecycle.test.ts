@@ -411,7 +411,7 @@ test("players who can't be DMed are pinged in LFG together", async () => {
   assert.match(w.lfg.sent[0].content, /^<@m2> <@m3> — \*\*Deep Dungeon\*\* starts/);
 });
 
-test("a raid is reminded a day, two hours and half an hour ahead", async () => {
+test("a raid is reminded a day and half an hour ahead, and no more", async () => {
   const start = inHours(30);
   const w = raidWorld([{ status: 3, players: ["m1"], options: [{ id: 1, at: start, selected: true }] }]);
   const job = await reminders();
@@ -424,7 +424,6 @@ test("a raid is reminded a day, two hours and half an hour ahead", async () => {
   }
   assert.deepEqual(seen, [
     "1440: 📅 **Deep Dungeon** starts in 1 day!",
-    "120: 📅 **Deep Dungeon** starts in 2 hours!",
     "30: ⏰ **Deep Dungeon** starts in 30 minutes!",
   ]);
 });
@@ -437,13 +436,13 @@ test("reminders missed while the bot was down are caught up with one DM", async 
   assert.equal(w.dmsTo("m1").length, 1);
 });
 
-test("booking a raid skips the early reminders whose moment already passed", async () => {
-  for (const [hours, day, twoHours] of [[48, false, false], [5, true, false], [1, true, true]] as const) {
+test("booking a raid skips the day-ahead reminder when its moment already passed", async () => {
+  for (const [hours, day] of [[48, false], [5, true], [1, true]] as const) {
     const w = raidWorld([{ status: 2, min: 1, players: ["m1"], options: [{ id: 1, at: inHours(hours), votes: ["m1"] }] }]);
     const raid = await w.client.prisma.raids.findFirst({ where: { ID: 7 }, include: { RaidAttendees: true, RaidSchedulingOption: true } });
     await RaidScheduler.CreateRaid(raid.RaidSchedulingOption[0], raid);
     await settle();
     const row = w.raid()!;
-    assert.deepEqual([row.Status, row.DayReminderSent, row.HoursReminderSent, row.ReminderSent], [3, day, twoHours, false]);
+    assert.deepEqual([row.Status, row.DayReminderSent, row.ReminderSent], [3, day, false]);
   }
 });

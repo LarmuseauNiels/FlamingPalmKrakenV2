@@ -1,6 +1,6 @@
 import { envInt } from "./config";
 
-export type ReminderFlag = "DayReminderSent" | "HoursReminderSent" | "ReminderSent";
+export type ReminderFlag = "DayReminderSent" | "ReminderSent";
 
 export interface ReminderTier {
   /** Raids column that records this reminder as sent. */
@@ -14,7 +14,6 @@ export interface ReminderTier {
 /** The reminders every booked raid gets. */
 export const REMINDER_TIERS: readonly ReminderTier[] = [
   { flag: "DayReminderSent", minutes: 24 * 60, early: true },
-  { flag: "HoursReminderSent", minutes: 2 * 60, early: true },
   { flag: "ReminderSent", minutes: envInt("RAID_REMINDER_MINUTES", 30, 1, 24 * 60), early: false },
 ];
 

@@ -219,7 +219,7 @@ model Raids {
   Status               Int?                   @default(1) @db.TinyInt
   /// Set once the reminder DM one day ahead went out (or was skipped).
   DayReminderSent      Boolean                @default(false)
-  /// Set once the reminder DM two hours ahead went out (or was skipped).
+  /// Unused: the reminder two hours ahead was removed.
   HoursReminderSent    Boolean                @default(false)
   /// Set once the "starts soon" DM went out, so each raid is reminded once.
   ReminderSent         Boolean                @default(false)

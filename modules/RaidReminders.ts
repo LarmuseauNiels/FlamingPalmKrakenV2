@@ -8,7 +8,7 @@ import { scheduleJob } from "../utils/scheduleJob";
 const log = createLogger("RaidReminders");
 
 /**
- * DMs every attendee one day, two hours and RAID_REMINDER_MINUTES before a
+ * DMs every attendee one day and RAID_REMINDER_MINUTES before a
  * scheduled raid starts (REMINDER_TIERS). The last one links to the raid voice
  * channel (RAID_VOICE_CHANNEL_ID, else the LFG channel).
  * Each reminder is claimed via its flag on Raids before sending, so restarts
@@ -50,7 +50,7 @@ async function sendDueReminders(): Promise<void> {
 
 async function remindRaid(raid: Pick<Raids, "ID" | "Title">, start: Date, memberIds: string[], early: boolean): Promise<void> {
   const unix = Math.floor(start.getTime() / 1000);
-  // Nobody joins voice hours ahead: early reminders link to LFG instead.
+  // Nobody joins voice a day ahead: early reminders link to LFG instead.
   const voiceId = early ? undefined : process.env.RAID_VOICE_CHANNEL_ID;
   const channelId = voiceId || global.client.lfg?.id;
 
