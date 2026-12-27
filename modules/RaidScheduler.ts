@@ -21,6 +21,12 @@ const log = createLogger("RaidScheduler");
  */
 export const MAX_SCHEDULING_OPTIONS = 25;
 
+/**
+ * Starts the description of every Discord event made for a booked raid.
+ * statistics.ts recognises raids by it, so it doesn't announce them.
+ */
+export const RAID_EVENT_DESCRIPTION = "Raid scheduled via FlamingPalm.";
+
 /** Open/Scheduling raids with no activity for this many days are expired. */
 export const RAID_EXPIRY_DAYS = envInt("RAID_EXPIRY_DAYS", 21, 1, 365);
 
@@ -550,7 +556,7 @@ export abstract class RaidScheduler {
         privacyLevel: GuildScheduledEventPrivacyLevel.GuildOnly,
         entityType: GuildScheduledEventEntityType.External,
         entityMetadata: { location: `#${global.client.lfg?.name ?? "lfg"}` },
-        description: `Raid scheduled via FlamingPalm. Participants: ${raid.RaidAttendees.length}`,
+        description: `${RAID_EVENT_DESCRIPTION} Participants: ${raid.RaidAttendees.length}`,
       });
     } catch (err) {
       log.error(

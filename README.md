@@ -85,7 +85,7 @@ A Discord bot for the FlamingPalm gaming community, providing raid scheduling, a
    | `LOG_CHANNEL_ID` | Bot log channel (`client.log`) (optional, default `1126413976155205713`) |
    | `UPDATE_CHANNEL_ID` | Raid sign-up list and member updates (`client.updateChannel`) (optional, default `1194590523277725716`) |
    | `LFG_CHANNEL_ID` | Looking-for-group channel: raid scheduling/confirmation posts (`client.lfg`) (optional, default `1221531160568659968`) |
-   | `ANNOUNCEMENTS_CHANNEL_ID` | "Starting in 30 min" event announcements (optional, default `1128266086119374848`) |
+   | `ANNOUNCEMENTS_CHANNEL_ID` | "Starting in 30 min" event announcements, raids excluded (optional, default `1128266086119374848`) |
    | `PURCHASES_CHANNEL_ID` | Shop purchases posted for admins (optional, default `1128264366182125664`) |
    | `SPARK_FORUM_CHANNEL_ID` | Forum channel `/create-spark` posts in (optional, default `1128667504428994641`) |
    | `VINTAGE_STORY_CHANNEL_ID` | Channel renamed with the Vintage Story player count (optional, default `1423193044567462009`) |

@@ -97,14 +97,14 @@ test("one failing step doesn't stop the rest of the tick", async () => {
   assert.equal(w.raid()!.Status, 4);
 });
 
-test("an event half an hour away is announced once, tagging its role", async () => {
+test("an event half an hour away is announced once, tagging its role; a raid isn't", async () => {
   const w = await statistics();
-  const event = (id: string, name: string, minutes: number) => ({
-    id, name, description: null, url: `https://discord.com/events/${id}`, creator: null,
+  const event = (id: string, name: string, minutes: number, description: string | null = null) => ({
+    id, name, description, url: `https://discord.com/events/${id}`, creator: null,
     scheduledStartTimestamp: Date.now() + minutes * 60_000, scheduledStartAt: new Date(Date.now() + minutes * 60_000),
     coverImageURL: () => null,
   });
-  const events = new Collection([event("1", "Spark: Valheim", 30), event("2", "Movie night", 24 * 60)].map((e) => [e.id, e]));
+  const events = new Collection([event("1", "Spark: Valheim", 30), event("2", "Movie night", 24 * 60), event("3", "Valheim raid", 30, "Raid scheduled via FlamingPalm. Participants: 4")].map((e) => [e.id, e]));
   w.guild.scheduledEvents.fetch = async () => events;
   w.guild.roles.fetch = async () => new Collection([["r1", { id: "r1", name: "Valheim" }], ["r2", { id: "r2", name: "Sparks" }]]);
   await w.tick();

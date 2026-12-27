@@ -1,5 +1,5 @@
 import { ActivityType, Collection, Events, Guild, GuildMember, Status, TextChannel } from "discord.js";
-import { RaidScheduler } from "./RaidScheduler";
+import { RAID_EVENT_DESCRIPTION, RaidScheduler } from "./RaidScheduler";
 import { FpgClient } from "../components/FpgClient";
 import { createLogger } from "../utils/logger";
 import { scheduleJob } from "../utils/scheduleJob";
@@ -254,7 +254,7 @@ async function trackPresence(client: FpgClient, members: Collection<string, Guil
 }
 module.exports.trackPresence = trackPresence;
 
-/** Refreshes the event cache for the website and announces events starting in ~30 min. */
+/** Refreshes the event cache for the website and announces events starting in ~30 min, except raids: their attendees get a DM. */
 async function announceUpcomingEvents(client: FpgClient, guild: Guild): Promise<void> {
   const events = await guild.scheduledEvents.fetch();
   client.events = events;
@@ -262,6 +262,7 @@ async function announceUpcomingEvents(client: FpgClient, guild: Guild): Promise<
   const now = Date.now();
   const dueEvents = [...events.values()].filter(
     (event) =>
+      !event.description?.startsWith(RAID_EVENT_DESCRIPTION) &&
       event.scheduledStartTimestamp !== null && isDueForAnnouncement((event.scheduledStartTimestamp - now) / 60_000)
   );
   if (dueEvents.length === 0) return;

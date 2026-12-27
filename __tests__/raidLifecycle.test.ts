@@ -218,6 +218,7 @@ test("the last vote needed books the raid: DMs, LFG and a Discord event of two h
   assert.equal(w.lfg.sent.length, 1);
   assert.equal(w.scheduledEvents.length, 1);
   assert.equal(w.scheduledEvents[0].name, "Deep Dungeon");
+  assert.match(w.scheduledEvents[0].description, /^Raid scheduled via FlamingPalm\./, "keeps it out of the announcements");
   assert.deepEqual([w.scheduledEvents[0].scheduledStartTime, w.scheduledEvents[0].scheduledEndTime], [inHours(5), inHours(7)]);
 });
 
