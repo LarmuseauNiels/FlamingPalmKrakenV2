@@ -243,6 +243,10 @@ model Raids {
   Creator              String                 @db.VarChar(25)
   CreationTime         DateTime?              @default(now()) @db.DateTime(0)
   Status               Int?                   @default(1) @db.TinyInt
+  /// Set once the reminder DM one day ahead went out (or was skipped).
+  DayReminderSent      Boolean                @default(false)
+  /// Set once the reminder DM two hours ahead went out (or was skipped).
+  HoursReminderSent    Boolean                @default(false)
   /// Set once the "starts soon" DM went out, so each raid is reminded once.
   ReminderSent         Boolean                @default(false)
   /// Last sign-up, leave, vote or time suggestion. Open/Scheduling raids idle

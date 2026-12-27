@@ -395,8 +395,10 @@ test("a raid starting within half an hour is reminded once", async () => {
   const job = await reminders();
   await job.run();
   await job.run();
-  assert.equal(w.dmsTo("m1").length, 1);
-  assert.match(w.dmsTo("m1")[0], /Deep Dungeon/);
+  // Raids 2 and 5 get an early reminder instead.
+  const startsSoon = w.rawDmsTo("m1").filter((dm) => dm.content.startsWith("⏰"));
+  assert.equal(startsSoon.length, 1);
+  assert.match(startsSoon[0].content, /Deep Dungeon/);
   assert.deepEqual([1, 2, 3, 4, 5].map((id) => w.raid(id)!.ReminderSent), [true, false, false, false, false]);
 });
 
@@ -407,4 +409,41 @@ test("players who can't be DMed are pinged in LFG together", async () => {
   assert.equal(w.dmsTo("m1").length, 1);
   assert.equal(w.lfg.sent.length, 1);
   assert.match(w.lfg.sent[0].content, /^<@m2> <@m3> — \*\*Deep Dungeon\*\* starts/);
+});
+
+test("a raid is reminded a day, two hours and half an hour ahead", async () => {
+  const start = inHours(30);
+  const w = raidWorld([{ status: 3, players: ["m1"], options: [{ id: 1, at: start, selected: true }] }]);
+  const job = await reminders();
+  const seen: string[] = [];
+  for (const minutesAhead of [24 * 60 + 1, 24 * 60, 23 * 60, 121, 120, 60, 31, 30, 10]) {
+    mock.timers.setTime(start.getTime() - minutesAhead * 60_000);
+    const before = w.rawDmsTo("m1").length;
+    await job.run();
+    for (const dm of w.rawDmsTo("m1").slice(before)) seen.push(`${minutesAhead}: ${dm.content}`);
+  }
+  assert.deepEqual(seen, [
+    "1440: 📅 **Deep Dungeon** starts in 1 day!",
+    "120: 📅 **Deep Dungeon** starts in 2 hours!",
+    "30: ⏰ **Deep Dungeon** starts in 30 minutes!",
+  ]);
+});
+
+test("reminders missed while the bot was down are caught up with one DM", async () => {
+  const w = raidWorld([{ status: 3, players: ["m1"], options: [{ id: 1, at: inHours(0.25), selected: true }] }]);
+  const job = await reminders();
+  await job.run();
+  await job.run();
+  assert.equal(w.dmsTo("m1").length, 1);
+});
+
+test("booking a raid skips the early reminders whose moment already passed", async () => {
+  for (const [hours, day, twoHours] of [[48, false, false], [5, true, false], [1, true, true]] as const) {
+    const w = raidWorld([{ status: 2, min: 1, players: ["m1"], options: [{ id: 1, at: inHours(hours), votes: ["m1"] }] }]);
+    const raid = await w.client.prisma.raids.findFirst({ where: { ID: 7 }, include: { RaidAttendees: true, RaidSchedulingOption: true } });
+    await RaidScheduler.CreateRaid(raid.RaidSchedulingOption[0], raid);
+    await settle();
+    const row = w.raid()!;
+    assert.deepEqual([row.Status, row.DayReminderSent, row.HoursReminderSent, row.ReminderSent], [3, day, twoHours, false]);
+  }
 });

@@ -37,6 +37,8 @@ export function raidWorld(raids: RaidSeed[] = [], users: Record<string, FakeUser
       Creator: players[0] ?? "m1",
       Status: r.status ?? 1,
       LastActivity: r.idleSince ?? NOW,
+      DayReminderSent: false,
+      HoursReminderSent: false,
       ReminderSent: r.reminded ?? false,
     });
     for (const MemberId of players) db.add("RaidAttendees", { RaidId: ID, MemberId });

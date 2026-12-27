@@ -227,8 +227,9 @@ export abstract class RaidEmbeds {
   }
 
   /**
-   * The "starts soon" DM. `channelId` is where to meet: the raid voice channel
-   * when `isVoice`, else LFG.
+   * The reminder DM. `channelId` is where to meet: the raid voice channel when
+   * `isVoice`, else LFG. `early` is the heads-up a day or hours ahead, instead
+   * of the final "starts soon".
    */
   static buildReminderMessage(input: {
     raid: Pick<Raids, "Title">;
@@ -236,13 +237,14 @@ export abstract class RaidEmbeds {
     memberIds: string[];
     channelId?: string;
     isVoice: boolean;
+    early?: boolean;
   }) {
-    const { raid, start, memberIds, channelId, isVoice } = input;
+    const { raid, start, memberIds, channelId, isVoice, early = false } = input;
     const embed = baseEmbed("warning", RAIDS_FOOTER)
-      .setTitle(`⏰ Starting soon: ${this.safeTitle(raid)}`)
+      .setTitle(`${early ? "📅 Upcoming raid" : "⏰ Starting soon"}: ${this.safeTitle(raid)}`)
       .setDescription(
-        `Your raid starts **${timeTag(start, "R")}**, at ${timeTag(start, "t")}.` +
-          (channelId ? `\nMeet up in <#${channelId}>.` : "") +
+        `Your raid starts **${timeTag(start, "R")}**, ${early ? `on ${timeTag(start)}` : `at ${timeTag(start, "t")}`}.` +
+          (channelId && !early ? `\nMeet up in <#${channelId}>.` : "") +
           "\n\nCan't make it anymore? Let the group know in LFG."
       )
       .addFields({ name: `Players (${memberIds.length})`, value: mentions(memberIds) || "—" });
@@ -250,7 +252,9 @@ export abstract class RaidEmbeds {
     // Plain text up top: it's what the push notification shows, and timestamp
     // tags don't render there.
     const minutes = Math.max(1, Math.round((start.getTime() - Date.now()) / 60000));
-    const content = `⏰ **${this.safeTitle(raid)}** starts in ${plural(minutes, "minute")}!`;
+    const hours = Math.round(minutes / 60);
+    const wait = minutes < 90 ? plural(minutes, "minute") : hours < 24 ? plural(hours, "hour") : plural(Math.round(hours / 24), "day");
+    const content = `${early ? "📅" : "⏰"} **${this.safeTitle(raid)}** starts in ${wait}!`;
 
     const components: ActionRowBuilder<ButtonBuilder>[] = [];
     if (channelId) {

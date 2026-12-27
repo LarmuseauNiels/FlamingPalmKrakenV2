@@ -1,3 +1,4 @@
+import { flagsPassedAtBooking } from "../utils/raidReminderTiers";
 import {
   GuildScheduledEventEntityType,
   GuildScheduledEventPrivacyLevel,
@@ -523,7 +524,7 @@ export abstract class RaidScheduler {
     // moment. Only the caller that flips 2 → 3 sends the confirmations.
     const claimed = await global.client.prisma.raids.updateMany({
       where: { ID: raid.ID, Status: 2 },
-      data: { Status: 3 },
+      data: { Status: 3, ...flagsPassedAtBooking(startTime, new Date()) },
     });
     if (claimed.count === 0) {
       log.info("Raid " + raid.ID + " was already scheduled by another check");
