@@ -1623,7 +1623,7 @@ Members' votes on scheduling options.
 
 ### Presence
 
-Old game activity (Rich Presence) samples per member. No longer written; old rows are deleted after `STATS_RETENTION_DAYS`.
+Game activity (Rich Presence) samples per member, every 15 minutes. Rows are deleted after `STATS_RETENTION_DAYS`.
 
 | Field | Type | Notes |
 |-------|------|-------|

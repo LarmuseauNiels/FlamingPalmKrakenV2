@@ -10,8 +10,8 @@ const log = createLogger("StatsRetention");
  * once a day. Default 400: above a year, so /give-event can still look back
  * that far at hour precision. Everything else that reads voice history goes
  * through the VoiceDailyActivity rollup (see VoiceActivity.ts) and keeps all of it.
- * Presence is no longer written or read by the bot; this job only drains the
- * rows left from when it was.
+ * Presence is recorded but has no reader in the bot, so it has no rollup: rows
+ * past the limit are gone for good.
  */
 export const STATS_RETENTION_DAYS = envInt("STATS_RETENTION_DAYS", 400, 30, 36500);
 

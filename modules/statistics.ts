@@ -1,4 +1,4 @@
-import { Collection, Events, Guild, GuildMember, Status, TextChannel } from "discord.js";
+import { ActivityType, Collection, Events, Guild, GuildMember, Status, TextChannel } from "discord.js";
 import { RaidScheduler } from "./RaidScheduler";
 import { FpgClient } from "../components/FpgClient";
 import { createLogger } from "../utils/logger";
@@ -24,6 +24,17 @@ interface VoiceConnected {
   deaf: boolean | null;
   mute: boolean | null;
   streaming: boolean | null;
+}
+
+interface PresenceData {
+  userID: string;
+  applicationID: string | null;
+  name: string;
+  details: string | null;
+  url: string | null;
+  state: string | null;
+  type: string;
+  status: string;
 }
 
 /** The job runs every 15 minutes; the announcement window below depends on it. */
@@ -85,13 +96,14 @@ async function runStatistics(
   const guild = await runStep("fetch guild", () => client.guilds.fetch(process.env.GUILD_ID!));
 
   if (guild && !isLive(guild)) {
-    log.warn("Not connected to the server's gateway, skipping member and voice tracking this tick");
+    log.warn("Not connected to the server's gateway, skipping member, voice and presence tracking this tick");
   } else if (guild) {
     const members = await runStep("load guild members", () => loadMembers(guild, memberCache, Date.now()));
     // Again: the connection can drop during a download, which then falls back to the cache.
     if (members && isLive(guild)) {
       await runStep("register new members", () => registerNewMembers(client, members, knownMemberIds));
       await runStep("track voice", () => trackVoice(client, members));
+      await runStep("track presence", () => trackPresence(client, members));
       await runStep("check achievements", () => client.achievementsModule.checkAchievements(members));
     }
   }
@@ -217,6 +229,30 @@ async function trackVoice(client: FpgClient, members: Collection<string, GuildMe
   const result = await client.prisma.voiceConnected.createMany({ data });
   log.info(`Tracked ${result.count} members in voice channels`);
 }
+
+/** One Presence row per activity (game, Spotify, stream…) of every member; custom statuses and bots don't count. */
+async function trackPresence(client: FpgClient, members: Collection<string, GuildMember>): Promise<void> {
+  const data: PresenceData[] = [...members.values()]
+    .filter((m) => !m.user.bot && m.presence && m.presence.status !== "offline")
+    .flatMap((m) =>
+      m.presence!.activities
+        .filter((a) => a.type !== ActivityType.Custom)
+        .map((a) => ({
+          userID: m.id,
+          applicationID: a.applicationId,
+          name: cleanString(a.name),
+          details: cleanString(a.details),
+          url: cleanString(a.url),
+          state: cleanString(a.state),
+          type: a.type.toString(),
+          status: m.presence!.status,
+        }))
+    );
+  if (data.length === 0) return;
+  const result = await client.prisma.presence.createMany({ data });
+  log.debug(`Tracked ${result.count} presence records`);
+}
+module.exports.trackPresence = trackPresence;
 
 /** Refreshes the event cache for the website and announces events starting in ~30 min. */
 async function announceUpcomingEvents(client: FpgClient, guild: Guild): Promise<void> {

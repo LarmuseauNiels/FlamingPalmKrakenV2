@@ -103,3 +103,27 @@ test("members only count as live while the gateway and the guild are up", () => 
   assert.equal(statistics.isLive({ available: true, shard: { status: Status.Resuming } }), false);
   assert.equal(statistics.isLive({ available: true, shard: undefined }), false);
 });
+
+test("presence stores one row per activity, without custom statuses, bots and offline members", async () => {
+  const { ActivityType } = require("discord.js");
+  const activity = (type: number, name: string) => ({ type, name, applicationId: null, details: null, url: null, state: "Näme" });
+  const member = (id: string, status: string | null, activities: any[], bot = false) =>
+    [id, { id, user: { bot }, presence: status && { status, activities } }] as const;
+  const game = activity(ActivityType.Playing, "Valheim");
+  const batches: any[][] = [];
+  const client = { prisma: { presence: { createMany: async ({ data }: any) => (batches.push(data), { count: data.length }) } } };
+
+  await statistics.trackPresence(client, new Map([
+    member("1", "online", [game, activity(ActivityType.Listening, "Spotify"), activity(ActivityType.Custom, "Custom Status")]),
+    member("2", "online", [game], true),
+    member("3", "offline", [game]),
+    member("4", null, []),
+    member("5", "idle", []),
+  ]));
+  assert.deepEqual(batches.map((rows) => rows.map((r) => [r.userID, r.name, r.type, r.status, r.state])), [
+    [["1", "Valheim", "0", "online", "Nme"], ["1", "Spotify", "2", "online", "Nme"]],
+  ]);
+
+  await statistics.trackPresence(client, new Map([member("5", "idle", [])]));
+  assert.equal(batches.length, 1, "nothing to store, no query");
+});
