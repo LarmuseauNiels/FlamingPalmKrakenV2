@@ -2,7 +2,9 @@
 import { createLogger } from "../../utils/logger";
 import { TimeParser } from "../../utils/TimeParser";
 import { getSteamGameInfo } from "../../modules/SteamModule";
+import { buildYearReview } from "../../modules/YearReview";
 import { formatTime } from "./toolHelpers";
+import { ToolContext } from "./types";
 
 const log = createLogger("OllamaAI");
 
@@ -78,6 +80,12 @@ export async function getMemberPointsString(authorId: string): Promise<string> {
   }
 
   return string;
+}
+
+/** Always the asking member's own year: the model can't pass someone else. */
+export async function getYearReviewString(ctx: ToolContext): Promise<string> {
+  if (!ctx.authorId) return "Unable to determine which member is asking.";
+  return await buildYearReview(global.client.prisma, ctx.authorId, ctx.timezone);
 }
 
 export async function getTimezoneString(authorId: string): Promise<string> {

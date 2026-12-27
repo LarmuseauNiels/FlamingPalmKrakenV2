@@ -65,6 +65,7 @@ FlamingPalmKrakenV2/
 │   ├── ChannelUpdates.ts     # Update-channel helper (profile/raid messages)
 │   ├── SparkReminder.ts      # Weekly DM reminder to admins about Saturday Spark points
 │   ├── RaidReminders.ts      # Raid reminder DMs to attendees: 1 day, 2 hours and 30 min ahead (cron, each once per raid)
+│   ├── YearReview.ts         # A member's year in numbers, for the AI's "review my year"
 │   ├── TimezonePrompt.ts     # One-click timezone picker (locale-hinted select menu)
 │   ├── Music/                # Voice music player — see "Music Player" below
 │   │   ├── MusicPlayer.ts    # GuildMusicPlayer: voice connection, queue, loop, prefetch, auto-leave
@@ -333,6 +334,7 @@ With `discord_channel`, the channel name gets the player count as a suffix (`val
 - **Adding a tool:** add its definition to `components/ai/toolDefinitions.ts`, implement it in the matching `components/ai/*Tools.ts` file, and map it in `TOOL_HANDLERS` (`components/ai/toolRegistry.ts`). A definition without a handler (or the reverse) stops the bot at startup.
 - **Times** in tool output use `formatTime()` (`components/ai/toolHelpers.ts`): member-local time plus a `<t:…:F>` Discord tag.
 - **Typed dates** go through `TimeParser.parse()` (`utils/TimeParser.ts`). Code always works out the date: `parseLocal()` uses fixed formats, then chrono-node to read the words. Only wording it can't read goes to the model, which rewrites it as a plain phrase (`components/ai/timePrompt.ts`) that goes through the same rules. Never let a model return a date: they get weekdays wrong. Add new wording to `__tests__/helpers/timeScenarios.ts`; compare models with `scripts/benchmarkTimeParsing.ts`.
+- **Year review** ("review my year"): the `getYearReview` tool hands the model `buildYearReview()` (`modules/YearReview.ts`), only ever for the member who asks. It covers the last 12 months, or in January the calendar year that just ended, so keep `STATS_RETENTION_DAYS` at 396 or more. Points come from `PointHistory` when it looks complete, otherwise they are estimated from achievements and purchases.
 - **Music tools** act without a Confirm button; see [Music Player](#music-player).
 
 ---
@@ -493,7 +495,7 @@ Key models and their purpose:
 | `RaidSchedulingOption` | Time options for scheduling polls |
 | `Reward` / `RewardItem` | Shop rewards and redemptions |
 | `Channel` | Tracked Discord channels |
-| `Presence` | Game activity samples every 15 min (no reader in the bot; pruned after `STATS_RETENTION_DAYS`) |
+| `Presence` | Game activity samples every 15 min (read by the year review; pruned after `STATS_RETENTION_DAYS`) |
 | `VoiceConnected` | Voice channel samples every 15 min (pruned after `STATS_RETENTION_DAYS`) |
 | `VoiceDailyActivity` | `VoiceConnected` rolled up per member per day; kept forever |
 | `Login_History` | Web login audit trail |

@@ -26,6 +26,7 @@ import {
   getStoreString,
   getTimestampString,
   getTimezoneString,
+  getYearReviewString,
   setTimezoneString,
 } from "./memberTools";
 
@@ -40,6 +41,7 @@ export const TOOL_HANDLERS: Readonly<Record<string, ToolHandler>> = {
   createRaid: (args, ctx) => createRaidString(args, author(ctx)),
   getTimestamp: (args, ctx) => getTimestampString(args, author(ctx)),
   getMemberPoints: (_args, ctx) => getMemberPointsString(author(ctx)),
+  getYearReview: (_args, ctx) => getYearReviewString(ctx),
   getGameServerStatus: () => getGameServerStatusString(),
   joinRaid: (args, ctx) => joinRaidString(args, author(ctx)),
   setTimezone: (args, ctx) => setTimezoneString(args, author(ctx)),

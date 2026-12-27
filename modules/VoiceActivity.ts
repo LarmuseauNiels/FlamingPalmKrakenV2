@@ -32,6 +32,53 @@ export async function voiceHoursByDay(
   );
 }
 
+/** A member's voice samples and active days per month (YYYY-MM), from day `from` up to but not including `until` (YYYY-MM-DD). */
+export async function voiceSamplesByMonth(
+  prisma: PrismaClient,
+  memberId: string,
+  from: string,
+  until: string
+): Promise<{ month: string; samples: number; days: number }[]> {
+  const rows = await prisma.$queryRawUnsafe<{ month: string; samples: bigint; days: bigint }[]>(
+    `SELECT month, CAST(SUM(Samples) AS SIGNED) AS samples, COUNT(*) AS days FROM (
+       SELECT DATE_FORMAT(Day, '%Y-%m') AS month, Samples FROM VoiceDailyActivity
+       WHERE MemberId = ? AND Day >= ? AND Day < ?
+       UNION ALL
+       SELECT DATE_FORMAT(MIN(TimeStamp), '%Y-%m') AS month, COUNT(*) AS Samples FROM VoiceConnected
+       WHERE ID = ? AND TimeStamp >= ? AND TimeStamp < ? AND TimeStamp >= ${ROLLED_UP_UNTIL_SQL}
+       GROUP BY DATE(TimeStamp)
+     ) AS days
+     GROUP BY month
+     ORDER BY month`,
+    memberId, from, until,
+    memberId, from, until
+  );
+  return rows.map((r) => ({ month: r.month, samples: Number(r.samples), days: Number(r.days) }));
+}
+
+/**
+ * The voice channels a member spent most time in. The rollup has no channels,
+ * so this reads raw rows and only reaches back STATS_RETENTION_DAYS.
+ */
+export async function favouriteVoiceChannels(
+  prisma: PrismaClient,
+  memberId: string,
+  from: string,
+  until: string,
+  limit: number
+): Promise<{ name: string; samples: number }[]> {
+  // Grouped by ID, so a renamed channel counts as one.
+  const rows = await prisma.$queryRawUnsafe<{ name: string | null; samples: bigint }[]>(
+    `SELECT MAX(ChannelName) AS name, COUNT(*) AS samples FROM VoiceConnected
+     WHERE ID = ? AND TimeStamp >= ? AND TimeStamp < ?
+     GROUP BY ChannelID
+     ORDER BY samples DESC
+     LIMIT ${Math.trunc(limit)}`,
+    memberId, from, until
+  );
+  return rows.map((r) => ({ name: r.name?.trim() || "Unnamed channel", samples: Number(r.samples) }));
+}
+
 /** Voice samples per day this calendar year, across all members. */
 export async function voiceActivityThisYear(prisma: PrismaClient): Promise<{ date: Date; activity: bigint }[]> {
   return prisma.$queryRawUnsafe(

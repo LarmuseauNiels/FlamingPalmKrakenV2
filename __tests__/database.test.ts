@@ -22,6 +22,7 @@ import { RaidRuleError, RaidScheduler } from "../modules/RaidScheduler";
 import { RaidInvites } from "../modules/RaidInvites";
 import { runStatsRetention } from "../modules/StatsRetention";
 import { lastSeenInVoice, voiceActivityThisYear, voiceHoursByDay } from "../modules/VoiceActivity";
+import { buildYearReview } from "../modules/YearReview";
 import GuildMemberAdd from "../events/guildMemberAdd";
 import { setRaidAvailabilityString } from "../components/ai/raidTools";
 import RaidVoteHandler from "../interactionHandlers/selects/raidVote";
@@ -396,6 +397,42 @@ describe("against a real database", { skip: url ? false : "TEST_DATABASE_URL is 
     await samples("m2", 0, 2);
     const year = await voiceActivityThisYear(prisma);
     assert.deepEqual(year.map((d) => Number(d.activity)), [5]);
+  });
+
+  test("a year review adds up voice and status samples, the same before and after the rollup", async () => {
+    await samples("m1", 500, 8);
+    await samples("m1", 3, 6);
+    await samples("m1", 0, 2);
+    await samples("m2", 3, 4);
+    const playing = (id: string, name: string, type: string, minutesAgo: number) =>
+      prisma.$executeRaw`INSERT INTO Presence (userID, name, type, TimeStamp) VALUES (${id}, ${name}, ${type}, NOW() - INTERVAL 5 DAY - INTERVAL ${minutesAgo} MINUTE)`;
+    for (const minutes of [0, 15, 30, 45]) await playing("m1", "Valheim", "0", minutes);
+    // The same moment on a second device counts once.
+    await prisma.$executeRaw`INSERT INTO Presence (userID, name, type, TimeStamp) SELECT userID, name, type, TimeStamp FROM Presence`;
+    await playing("m1", "Factorio", "0", 60);
+    await playing("m1", "Spotify", "2", 0);
+    await playing("m2", "Chess", "0", 0);
+
+    // In January the review covers the previous year, so these recent samples are not in it.
+    const now = new Date();
+    const review = () => buildYearReview(prisma, "m1", null, now);
+    const before = await review();
+    if (now.getUTCMonth() !== 0) {
+      assert.match(before, /Voice chat: 2 hours on 2 different days/);
+      assert.match(before, /Favourite voice channels: Unnamed channel \(2 hours\)/);
+      assert.match(before, /Playing \(from their Discord status\), most first: Valheim \(1 hours\), Factorio \(0\.3 hours\)\. 2 different/);
+      assert.match(before, /Listening to .*Spotify/);
+    }
+    assert.doesNotMatch(before, /Chess/);
+    // Asked on January 31 after the samples of 5 days ago: their year is still there.
+    const year = inDays(-5).getUTCFullYear();
+    const nextJanuary = () => buildYearReview(prisma, "m1", null, new Date(Date.UTC(year + 1, 0, 31)));
+    const january = await nextJanuary();
+    assert.match(january, new RegExp(`the year ${year} `));
+    assert.match(january, /Valheim \(1 hours\)/);
+    await runStatsRetention(prisma);
+    assert.equal(await review(), before);
+    assert.equal(await nextJanuary(), january);
   });
 
   test("a login streak counts days in a row up to today, each once", async () => {

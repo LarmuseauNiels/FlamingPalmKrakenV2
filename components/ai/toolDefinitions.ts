@@ -81,6 +81,13 @@ export const TOOL_DEFINITIONS: any[] = [
   {
     type: "function",
     function: {
+      name: "getYearReview",
+      description: "Get the data for a review of the asking member's year: achievements, palm tree points earned and spent, store rewards, hours in voice chat, most played games and other activities, and raids. Covers the last 12 months; in January it covers the calendar year that just ended. Use this when a member says 'review my year' or asks for their year in review, recap or wrapped. Only works for the member who asks, not for others.",
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "getGameServerStatus",
       description: "Get the current status of all game servers (Pelican-managed). Shows server name, online state, address, uptime, CPU and RAM usage, and live player count and player names where available. Use this when a member asks if a game server is up, about server status, or how many / which players are online.",
     },
@@ -388,6 +395,9 @@ export const SYSTEM_PROMPT =
   "- When a member asks you to create a new raid, call createRaid. Default to 4 minimum players if the member doesn't specify.\n" +
   "- When a member asks for a Discord timestamp or wants to convert a time, use the getTimestamp tool with their date/time input, word for word. It works out the date: never do that yourself, and never write a <t:...> tag no tool gave you. Mention the weekday and date it returns.\n" +
   "- When a member asks about their palm tree points balance, use the getMemberPoints tool.\n" +
+  "- When a member asks you to review their year (\"review my year\", year in review, recap, wrapped), call getYearReview and turn it into a fun, personal recap. This one may be longer, up to about 15 lines: " +
+  "say which period it covers, group the highlights (voice, games, achievements, points, raids) with the numbers in bold, tease them about what stands out, and end with a one-line verdict on their year. " +
+  "Use only numbers from the tool, skip what has no data, and never write timestamp tags in it. You can only review the member who asks, not someone else.\n" +
   "- When a member asks about game server status (e.g. 'is the Minecraft server up?'), use the getGameServerStatus tool. Also use it when they ask who or how many people are playing on a server.\n" +
   "- When a member asks to join a raid, use getRaids to find the raid ID if needed, then call joinRaid. Only join raids that are open (Status 1), or in scheduling (Status 2) when the member was invited.\n" +
   "- You cannot invite others yourself: members signed up for a raid can use /raid-invite, the Invite players button or the raid board.\n" +
