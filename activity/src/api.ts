@@ -55,6 +55,8 @@ export interface RaidAttendee {
   name: string;
   /** Discord avatar hash, null for the default avatar. */
   avatar: string | null;
+  /** Hasn't voted yet, and the viewer may ask them to now. */
+  canRemind: boolean;
 }
 
 export interface RaidOption {
@@ -114,6 +116,11 @@ export function setAvailability(
 /** POST /members/raids/:id/options — suggest a new slot (you're counted in on it). */
 export function suggestTime(token: string, raidId: number, time: Date): Promise<{ id: number }> {
   return postJson<{ id: number }>(`/members/raids/${raidId}/options`, { time: time.toISOString() }, token);
+}
+
+/** POST /members/raids/:id/vote-reminders — DMs everyone who still has to vote; `message` sums it up. */
+export function remindVoters(token: string, raidId: number): Promise<{ sent: string[]; message: string }> {
+  return postJson<{ sent: string[]; message: string }>(`/members/raids/${raidId}/vote-reminders`, {}, token);
 }
 
 export interface InviteCandidate {

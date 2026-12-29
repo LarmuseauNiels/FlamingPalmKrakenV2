@@ -6,6 +6,7 @@ import {
   getRaidBoard,
   getRaids,
   joinRaid,
+  remindVoters,
   RaidStatus,
   setAvailability,
   suggestTime,
@@ -322,7 +323,12 @@ async function showBoard(view: HTMLElement, session: Session, raidId: number): P
 
   const peopleLabel = el("h3", "section-label");
   const peopleHead = el("div", "people-head");
-  peopleHead.append(peopleLabel, invite);
+  const remind = button("Remind to vote", "secondary", "bell");
+  const remindLabel = remind.querySelector("span")!;
+  let reminding = false;
+  const peopleActions = el("div", "people-actions");
+  peopleActions.append(remind, invite);
+  peopleHead.append(peopleLabel, peopleActions);
   const people = el("div", "people");
   const grid = el("div", "board-grid");
 
@@ -364,7 +370,19 @@ async function showBoard(view: HTMLElement, session: Session, raidId: number): P
 
     // Who's signed up — dimmed until they've marked at least one time, so it's
     // obvious whose answer the raid is still waiting on.
-    const voted = new Set(board.options.flatMap(votersOf));
+    // Votes on times that have passed no longer count.
+    const upcoming = board.options.filter((o) => new Date(o.time).getTime() > Date.now());
+    const voted = new Set(upcoming.flatMap(votersOf));
+    const waitingFor = board.attendees.filter((a) => a.id !== session.userId && !voted.has(a.id));
+    const remindable = waitingFor.filter((a) => a.canRemind);
+    remind.hidden = !canVote || waitingFor.length === 0;
+    remind.disabled = reminding || remindable.length === 0;
+    remindLabel.textContent =
+      remindable.length > 0 ? `Remind ${plural(remindable.length, "player")} to vote` : "Reminded to vote";
+    remind.title =
+      remindable.length > 0
+        ? `Sends a DM to ${remindable.map((a) => a.name).join(", ")}`
+        : "Everyone who still has to vote was reminded in the last 24 hours";
     peopleLabel.textContent =
       board.status === RaidStatus.Scheduling
         ? `${voted.size} of ${plural(board.attendees.length, "player")} voted`
@@ -492,6 +510,19 @@ async function showBoard(view: HTMLElement, session: Session, raidId: number): P
     board = next;
     draw();
   };
+
+  remind.addEventListener("click", () => {
+    reminding = true;
+    remind.disabled = true;
+    remindVoters(session.token, raidId)
+      .then((result) => toast(result.message))
+      .catch((err) => toast(describe(err), "bad"))
+      .finally(() => {
+        reminding = false;
+        lastJson = "";
+        refresh().catch((err) => console.error("Board refresh failed", err));
+      });
+  });
 
   const toggle = (option: RaidOption): void => {
     const want = !isIn(option);

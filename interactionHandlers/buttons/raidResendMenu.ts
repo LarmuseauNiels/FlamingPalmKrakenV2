@@ -3,8 +3,9 @@ import { IHandler } from "../../interfaces/IHandler";
 import { RaidScheduler } from "../../modules/RaidScheduler";
 
 /**
- * "Vote here instead" on a new-time notice: answers with a fresh DM voting
- * menu for members who'd rather not open the raid board.
+ * "Vote here instead" on a new-time notice or a vote reminder: answers with a
+ * fresh voting menu for members who'd rather not open the raid board. Reminders
+ * can be in LFG, where the menu with someone's own votes is only shown to them.
  */
 export default class RaidResendMenuHandler implements IHandler {
   name = "raidResendMenu";
@@ -20,6 +21,7 @@ export default class RaidResendMenuHandler implements IHandler {
       await interaction.reply({ content: "You're not signed up for this raid anymore.", ephemeral: true });
       return;
     }
-    await interaction.reply(await RaidScheduler.buildSchedulingDM(raid, interaction.user.id) as any);
+    const menu = await RaidScheduler.buildSchedulingDM(raid, interaction.user.id);
+    await interaction.reply({ ...menu, ephemeral: interaction.inGuild() } as any);
   }
 }

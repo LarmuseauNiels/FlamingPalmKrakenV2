@@ -859,6 +859,13 @@ input:focus-visible {
   margin: 0;
 }
 
+.people-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
 .hero-answers {
   display: flex;
   gap: 6px;

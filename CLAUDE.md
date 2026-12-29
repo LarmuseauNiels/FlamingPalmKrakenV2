@@ -65,6 +65,7 @@ FlamingPalmKrakenV2/
 │   ├── ChannelUpdates.ts     # Update-channel helper (profile/raid messages)
 │   ├── SparkReminder.ts      # Weekly DM reminder to admins about Saturday Spark points
 │   ├── RaidReminders.ts      # Raid reminder DMs to attendees: 1 day and 30 min ahead (cron, each once per raid)
+│   ├── RaidVoteReminders.ts  # "Remind to vote" on the raid board: voting DM to attendees who haven't voted
 │   ├── YearReview.ts         # A member's year in numbers, for the AI's "review my year"
 │   ├── TimezonePrompt.ts     # One-click timezone picker (locale-hinted select menu)
 │   ├── Music/                # Voice music player — see "Music Player" below
@@ -467,6 +468,7 @@ handler are reported and answered with an ephemeral error message by `interactio
 | `modules/PelicanStatusMonitor.ts` | Pelican panel game server status + Discord embeds. Last backups are cached for 10 minutes per server (`BACKUP_CACHE_TTL_MS`) |
 | `modules/SparkReminder.ts` | Saturday 21:00 Europe/Brussels DM reminder to `ADMIN_IDS` |
 | `modules/RaidReminders.ts` | Every minute: DMs attendees 1 day and `RAID_REMINDER_MINUTES` before a raid (`utils/raidReminderTiers.ts`), each claimed via its own flag on `Raids`; DM failures are pinged in LFG |
+| `modules/RaidVoteReminders.ts` | "Remind to vote" on the raid board: sends the voting DM (LFG ping when DMs are closed) to attendees without a vote on an upcoming time, at most once per 24 h each (`RaidAttendees.VoteReminderAt`, claimed before sending) |
 | `modules/TimezonePrompt.ts` | Timezone picker shown once after a first sign-up/vote (`Members.TimezonePromptedAt`) and before "Suggest Custom Time" when no timezone is set; handled by `selects/timezonePick.ts`. Zone names must be in `Intl.supportedValuesOf("timeZone")` (Node uses legacy names like `Europe/Kiev`) |
 | `modules/Music/MusicPlayer.ts` | Per-guild music player (queue, playback, now-playing message, auto-leave) |
 | `modules/ApiFunctions/` | Route handlers organized by domain |

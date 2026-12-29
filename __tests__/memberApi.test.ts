@@ -229,13 +229,25 @@ test("the board matches the documented shape and ignores votes of people who lef
   const { json } = await api.get("/members/raids/7/board", m1());
   assert.deepEqual(json, {
     id: 7, title: "Deep Dungeon", minPlayers: 4, status: 2, maxOptions: 25, canClose: false, attending: true, invitedBy: null,
-    attendees: [{ id: "m1", name: "Player1", avatar: null }, { id: "m2", name: "Player2", avatar: null }],
+    attendees: [{ id: "m1", name: "Player1", avatar: null, canRemind: false }, { id: "m2", name: "Player2", avatar: null, canRemind: true }],
     options: [
       { id: 1, time: inHours(5).toISOString(), selected: false, voters: ["m1"] },
       { id: 2, time: inHours(9).toISOString(), selected: false, voters: [] },
     ],
   });
   assert.equal((await api.get("/members/raids/99/board", m1())).status, 404);
+});
+
+test("reminding players to vote: 200 with a summary, 409 with the reason, 400 for a bad id", async () => {
+  const w = raidWorld([{ status: 2, players: ["m1", "m2"] }]);
+  const remind = (id: string, who = "m1") => api.post(`/members/raids/${id}/vote-reminders`, tokenFor(who));
+  assert.equal((await remind("x")).status, 400);
+  assert.equal((await remind("7", "m3")).status, 409);
+  assert.deepEqual((await remind("7")).json, { sent: ["m2"], message: "Asked 1 player to vote." });
+  assert.equal(w.dmsTo("m2").length, 1);
+  assert.equal((await remind("7")).status, 409);
+  const { json } = await api.get("/members/raids/7/board", m1());
+  assert.equal(json.attendees[1].canRemind, false, "just reminded");
 });
 
 test("voting on the board saves, can book the raid, and follows the documented errors", async () => {

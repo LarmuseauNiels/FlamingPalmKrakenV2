@@ -7,6 +7,7 @@ import {
 } from "../RaidScheduler";
 import { InviteStatus, minPlayersProblem, RaidModule, titleProblem } from "../RaidModule";
 import { describeInvites, MAX_INVITES_PER_SEND, RaidInvites } from "../RaidInvites";
+import { membersToRemind, RaidVoteReminders } from "../RaidVoteReminders";
 import { createLogger } from "../../utils/logger";
 
 const log = createLogger("RaidBoardEndPoints");
@@ -91,6 +92,10 @@ export function raidBoardEndPoints(app: Express) {
       if (!raid) return res.status(404).send("Raid not found");
 
       const attending = new Set(raid.RaidAttendees.map((a) => a.MemberId));
+      const callerId = authUser(req).id;
+      const remindable = new Set(
+        raid.Status === 2 && attending.has(callerId) ? membersToRemind(raid, callerId).due : []
+      );
       res.send(
         jsonify({
           id: raid.ID,
@@ -106,6 +111,8 @@ export function raidBoardEndPoints(app: Express) {
             id: a.MemberId,
             name: a.Members?.DisplayName ?? "Unknown",
             avatar: a.Members?.avatar ?? null,
+            // Hasn't voted yet, and the caller may ask them to now.
+            canRemind: remindable.has(a.MemberId),
           })),
           options: raid.RaidSchedulingOption.map((o) => ({
             id: o.ID,
@@ -176,6 +183,19 @@ export function raidBoardEndPoints(app: Express) {
       if (err instanceof RaidRuleError) return res.status(400).send(err.message);
       log.error("Failed to suggest raid time:", err);
       res.status(500).send("Failed to add that time");
+    }
+  });
+
+  // POST /members/raids/:id/vote-reminders — DM everyone who still has to vote.
+  app.post(apiPrefix + "/:id/vote-reminders", authenticateToken, async function (req, res) {
+    try {
+      const raidId = parseInt(req.params.id, 10);
+      if (isNaN(raidId)) return res.status(400).send("Invalid raid ID");
+      res.send(jsonify(await RaidVoteReminders.remind(raidId, authUser(req).id)));
+    } catch (err) {
+      if (err instanceof RaidRuleError) return res.status(409).send(err.message);
+      log.error("Failed to send vote reminders:", err);
+      res.status(500).send("Failed to send the reminders");
     }
   });
 

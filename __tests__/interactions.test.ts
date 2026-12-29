@@ -205,6 +205,7 @@ test("'Vote here instead' is only for attendees of a raid that is picking a time
   const press = (user: string, id: string) => send("button", { user, customId: `raidResendMenu_${id}` });
   const ok = await press("m2", "7");
   assert.ok(componentsOf(ok.answers[0]).some((c) => c.custom_id === "raidVote_7"));
+  assert.ok(ok.isPrivate(), "in LFG, only they see their own votes");
   assert.match((await press("m8", "7")).shown(), /not signed up/);
   for (const id of ["8", "99", "abc"]) assert.match((await press("m1", id)).shown(), /isn't picking a time/);
 });

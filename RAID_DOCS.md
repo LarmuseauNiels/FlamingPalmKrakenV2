@@ -116,6 +116,13 @@ When the number of sign-ups reaches `minplayers`, the raid automatically moves t
    can have up to 25 suggested times.
 4. The DM also has a **"View votes"** button so you can see what everyone else has voted for so far.
 
+### Reminding players to vote
+
+Still waiting on someone? Anyone signed up can press **Remind … to vote** on the
+[raid board](#the-raid-board-discord-activity). Every other player who hasn't picked an upcoming time
+gets a DM with the current times to choose from and a button to suggest another. If their DMs are
+closed, they are pinged in the LFG channel instead. Each player is reminded at most once a day per raid.
+
 ### Scheduling deadline
 
 Voting stays open until the latest suggested time has passed. A raid where nobody

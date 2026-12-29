@@ -379,17 +379,35 @@ export abstract class RaidEmbeds {
     const embed = baseEmbed("info", `${RAIDS_FOOTER} · Raid #${raid.ID}`)
       .setTitle(`🗓️ New time suggested: ${this.safeTitle(raid)}`)
       .setDescription(`**${timeTag(timestamp)}** (${timeTag(timestamp, "R")})\nSuggested by <@${suggesterId}>. Can you make it?`);
+    return { embeds: [embed], components: [this.buildVoteRow(raid.ID)] };
+  }
+
+  /** Vote on the board (when there is one), or get the voting menu as a reply (buttons/raidResendMenu.ts). */
+  private static buildVoteRow(raidId: number) {
     const row = new ActionRowBuilder<ButtonBuilder>();
-    const board = this.buildRaidBoardButton(raid.ID, "Vote on the raid board");
+    const board = this.buildRaidBoardButton(raidId, "Vote on the raid board");
     if (board) row.addComponents(board);
-    row.addComponents(
+    return row.addComponents(
       new ButtonBuilder()
-        .setCustomId(`raidResendMenu_${raid.ID}`)
-        .setLabel("Vote here instead")
+        .setCustomId(`raidResendMenu_${raidId}`)
+        .setLabel(board ? "Vote here instead" : "Vote")
         .setEmoji("🗳️")
         .setStyle(ButtonStyle.Secondary)
     );
-    return { embeds: [embed], components: [row] };
+  }
+
+  /** Plain text above the voting DM: it's what the push notification shows. */
+  static voteReminderText(raid: Pick<Raids, "Title">, requesterName: string): string {
+    return `🗳️ ${safeText(requesterName, 100)} would like to know when you can play **${this.safeTitle(raid)}**`;
+  }
+
+  /** The vote reminder in LFG, for members with closed DMs. */
+  static buildVoteReminderPing(raid: Pick<Raids, "ID" | "Title">, requesterName: string, memberIds: string[]) {
+    return {
+      content: `${memberIds.map((id) => `<@${id}>`).join(" ")} ${this.voteReminderText(raid, requesterName)}`,
+      components: [this.buildVoteRow(raid.ID)],
+      allowedMentions: { users: memberIds },
+    };
   }
 
   static buildSchedulingSelectMenu(

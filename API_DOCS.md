@@ -323,7 +323,7 @@ Activity polls it every few seconds.
   "canClose": false,
   "attending": true,
   "invitedBy": null,
-  "attendees": [{ "id": "1234", "name": "Niels", "avatar": "a_abc123" }],
+  "attendees": [{ "id": "1234", "name": "Niels", "avatar": "a_abc123", "canRemind": false }],
   "options": [
     { "id": 88, "time": "2026-10-14T17:00:00.000Z", "selected": false, "voters": ["1234"] }
   ]
@@ -333,6 +333,7 @@ Activity polls it every few seconds.
 `avatar` is the Discord avatar hash (or `null`); `selected` marks the slot the raid was locked in on.
 `canClose` is `true` when the caller is in `ADMIN_IDS` and the raid is Open or Scheduling.
 `invitedBy` is as in `GET /members/raids`. `voters` only lists members still signed up.
+`canRemind` is `true` for players the caller can ask to vote now (see `POST /members/raids/:id/vote-reminders`).
 
 - **Errors:** `404` — raid not found
 
@@ -362,6 +363,18 @@ that already exists just counts the caller in (no DMs or announcement).
 - **Errors:**
   - `400` — malformed time, time in the past, or the raid already has 25 slots (the DM select-menu limit)
   - `403` / `404` / `409` — as above
+
+#### `POST /members/raids/:id/vote-reminders`
+
+Sends the voting DM (times to pick from, **Suggest Custom Time**) to every other player without a
+vote on an upcoming time, or pings them in LFG when their DMs are closed. Each player is reminded
+at most once per 24 hours per raid, whoever asks.
+
+- **Auth:** Required — caller must be signed up for the raid
+- **Response:** `{ "sent": ["123456789012345678"], "message": "Asked 1 player to vote." }`
+- **Errors:**
+  - `400 Invalid raid ID`
+  - `409` — raid not found or not in scheduling, caller not signed up, everyone voted or was already reminded, or nobody could be reached (plain-text reason)
 
 #### `GET /members/raids/:id/invites`
 
