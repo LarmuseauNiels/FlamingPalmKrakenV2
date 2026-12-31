@@ -129,30 +129,32 @@ export function adminEndPoints(app: Express) {
         return res.status(400).send("Missing required fields");
       }
 
-      const reward = await global.client.prisma.reward.create({
-        data: {
-          Title: title,
-          Description: description,
-          Price: price,
-          nonSalePrice: nonSalePrice ?? null,
-          imageurl: image,
-          visible: visible ?? true,
-        },
-      });
+      // One transaction: without its stock the item would stay behind, and
+      // trying again would make a second one.
+      const { reward, created } = await global.client.prisma.$transaction(async (tx) => {
+        const reward = await tx.reward.create({
+          data: {
+            Title: title,
+            Description: description,
+            Price: price,
+            nonSalePrice: nonSalePrice ?? null,
+            imageurl: image,
+            visible: visible ?? true,
+          },
+        });
 
-      // Create empty RewardItem placeholders to represent stock
-      const stockCount = stock ?? 0;
-      let created = 0;
-      if (stockCount > 0) {
-        const result = await global.client.prisma.rewardItem.createMany({
+        // Create empty RewardItem placeholders to represent stock
+        const stockCount = stock ?? 0;
+        if (stockCount <= 0) return { reward, created: 0 };
+        const result = await tx.rewardItem.createMany({
           data: Array.from({ length: stockCount }, () => ({
             RewardID: reward.RewardID,
             RedemptionText: "",
             RedeemedBy: "",
           })),
         });
-        created = result.count;
-      }
+        return { reward, created: result.count };
+      });
 
       res.status(201).send(jsonify(toShopItemDto({ ...reward, _count: { RewardItem: created } })));
     } catch (err) {
@@ -352,24 +354,25 @@ export function adminEndPoints(app: Express) {
     try {
       // Raw VoiceConnected is pruned after STATS_RETENTION_DAYS; this also
       // reads the daily rollup, so members idle longer keep their last seen.
-      const lastSeenPromise = lastSeenInVoice(global.client.prisma);
-      const members = await global.client.prisma.members.findMany({
-        select: {
-          ID: true,
-          DisplayName: true,
-          avatar: true,
-          Points: {
-            select: { TotalPoints: true },
+      const [lastSeen, members] = await Promise.all([
+        lastSeenInVoice(global.client.prisma),
+        global.client.prisma.members.findMany({
+          select: {
+            ID: true,
+            DisplayName: true,
+            avatar: true,
+            Points: {
+              select: { TotalPoints: true },
+            },
+            PointHistory: {
+              orderBy: { TimeStamp: "asc" } as any,
+              take: 1,
+              select: { TimeStamp: true },
+            },
           },
-          PointHistory: {
-            orderBy: { TimeStamp: "asc" } as any,
-            take: 1,
-            select: { TimeStamp: true },
-          },
-        },
-      });
+        }),
+      ]);
 
-      const lastSeen = await lastSeenPromise;
       const result = members.map((m) => ({
         userid: m.ID,
         username: m.DisplayName ?? m.ID,

@@ -439,8 +439,8 @@ const CHANNEL_EDIT_INTERVAL_MS = 5 * 60 * 1000;
 const STATUS_LINE_RE = /^(🟢|🟡|🟠|🔴) /u;
 const channelEdits = new Map<string, { lastEdit: number; inFlight: boolean }>();
 
-function buildStatusLine(res: ServerResources | undefined, players: PlayerInfo | null): string {
-  const state = res?.is_suspended ? "suspended" : res?.current_state;
+function buildStatusLine(res: ServerResources, players: PlayerInfo | null): string {
+  const state = res.is_suspended ? "suspended" : res.current_state;
   if (state === "starting") return "🟡 Starting…";
   if (state === "stopping") return "🟠 Stopping…";
   if (state !== "running") return "🔴 Offline";
@@ -461,9 +461,9 @@ async function updateServerChannel(
   res: ServerResources | undefined,
   players: PlayerInfo | null
 ): Promise<void> {
-  // A failed player query on a running server: keep the last known state
-  // rather than flapping the channel name
-  if (res?.current_state === "running" && !players) return;
+  // The panel couldn't tell the state, or a failed player query on a running
+  // server: keep the last known state rather than flapping the channel name
+  if (!res || (res.current_state === "running" && !players)) return;
 
   const channelId = server.statusChannelId;
   if (!channelId) return;
@@ -473,7 +473,7 @@ async function updateServerChannel(
 
   const channel = (await client.channels.fetch(channelId)) as TextChannel;
   const baseName = channel.name.replace(/-\d+$/, "");
-  const name = res?.current_state === "running" && players ? `${baseName}-${players.online}` : baseName;
+  const name = res.current_state === "running" && players ? `${baseName}-${players.online}` : baseName;
 
   const rest = (channel.topic ?? "").split("\n");
   if (STATUS_LINE_RE.test(rest[0])) rest.shift();

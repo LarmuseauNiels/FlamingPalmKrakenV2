@@ -45,7 +45,7 @@ FlamingPalmKrakenV2/
 │   └── AiConversationStore.ts # Persists AI conversations + pending Confirm buttons (AiConversation table)
 ├── events/                   # Discord.js event handlers (10 files)
 ├── interactionHandlers/
-│   ├── commands/             # 21 slash command handlers
+│   ├── commands/             # 20 slash command handlers
 │   ├── buttons/              # 12 button interaction handlers
 │   ├── selects/              # 4 select menu handlers
 │   └── contextmenus/         # 3 right-click context menu handlers
@@ -96,6 +96,7 @@ FlamingPalmKrakenV2/
 │   ├── logger.ts             # Color-coded logger with Bugsnag integration
 │   ├── embedTheme.ts         # Shared embed look: colours by meaning, baseEmbed(), progress bars, safe truncation
 │   ├── scheduleJob.ts        # cron wrapper: no overlapping runs, errors always logged
+│   ├── htmlEntities.ts       # decodeHtmlEntities() for text taken from web pages (Steam)
 │   ├── publicUrl.ts          # parsePublicUrl() / fetchPublic(): refuses links into private networks (music and its art, /create-spark)
 │   └── config.ts             # assertRequiredEnv() at boot, envInt() for bounded numeric env vars, DISCORD_IDS
 ├── assets/                   # Images and badge files for profile generation
@@ -175,7 +176,7 @@ const raids = await global.client.prisma.raids.findMany(...);
 | `OLLAMA_BASE_URL` | Ollama OpenAI-compatible endpoint (optional, defaults to https://ollama.com/v1) |
 | `PELICAN_START_ROLE_ID` | Discord role ID allowed to start game servers through the AI assistant (optional; tool disabled when unset) |
 | `PELICAN_MANAGE_ROLE_ID` | Discord role ID allowed to start, restart and stop game servers through the AI assistant (optional; restart/stop disabled when unset) |
-| `BUGSNAG_API_KEY` | Bugsnag error tracking key |
+| `BUGSNAG_API_KEY` | Bugsnag error tracking key (optional; errors are only logged when unset) |
 | `LOG_LEVEL` | Logger level: DEBUG, INFO, WARN, ERROR |
 | `DISABLE` | Set to skip startup (optional) |
 | `REGISTER_COMMANDS_ON_START` | `false` to stop the bot overwriting Discord's commands on start, e.g. a local test bot sharing the production app (optional, default on) |
@@ -218,6 +219,7 @@ npm run deploy   # Build + register slash commands by hand (the bot also does it
 # Activity SPA (separate build, own package.json)
 npm --prefix activity install
 npm --prefix activity run build   # -> activity/dist, served at /activity
+npm --prefix activity test        # logic tests, separate from the root npm test
 ```
 
 > **Note:** `npm start` runs `prisma/migrate-deploy.js` before launching the bot,

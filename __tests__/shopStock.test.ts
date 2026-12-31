@@ -65,7 +65,8 @@ async function call(register: (app: any) => void, route: string, req: object = {
 
 async function withPrisma(redeemedBy: string[], run: () => Promise<void>) {
   const before = (global as any).client;
-  (global as any).client = { prisma: fakePrisma(redeemedBy) };
+  const prisma = fakePrisma(redeemedBy);
+  (global as any).client = { prisma: { ...prisma, $transaction: async (fn: (tx: unknown) => unknown) => fn(prisma) } };
   try {
     await run();
   } finally {

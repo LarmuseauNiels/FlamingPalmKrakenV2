@@ -31,7 +31,12 @@ export default class RaidCustomTimeSubmitHandler implements IHandler {
         timezone = member.Timezone;
       }
     } catch (error) {
+      // Reading the time as UTC instead could suggest the wrong hour to everyone.
       log.error("Failed to fetch member timezone", error);
+      await interaction.editReply({
+        content: `I couldn't look up your timezone, so **${datetimeInput}** wasn't suggested. Please try again in a moment.`,
+      });
+      return;
     }
 
     const parsed = await TimeParser.parse(datetimeInput, timezone);

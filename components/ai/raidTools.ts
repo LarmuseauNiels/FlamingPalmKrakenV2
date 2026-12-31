@@ -126,6 +126,9 @@ export async function getUpcomingRaidsString(timezone: string | null): Promise<s
   return string;
 }
 
+/** What the Raids.Title column holds. */
+export const MAX_RAID_TITLE_CHARS = 100;
+
 export async function createRaidString(rawArgs: string | object, authorId: string): Promise<string> {
   let args: any;
   try {
@@ -137,6 +140,9 @@ export async function createRaidString(rawArgs: string | object, authorId: strin
   const title = args?.title;
   if (!title || typeof title !== "string") {
     return "A raid title is required.";
+  }
+  if (title.length > MAX_RAID_TITLE_CHARS) {
+    return `A raid title can be at most ${MAX_RAID_TITLE_CHARS} characters.`;
   }
 
   const minPlayers = typeof args?.minPlayers === "number" ? args.minPlayers : 4;
@@ -159,7 +165,7 @@ export async function createRaidString(rawArgs: string | object, authorId: strin
     }
 
     // Post the updated raid list to the raid channel
-    ChannelUpdates.MessageWithRaid("New raid created: " + title).catch((err) =>
+    ChannelUpdates.MessageWithRaid(`New raid created: **${RaidEmbeds.safeTitle(raid)}**`).catch((err) =>
       log.error("Failed to send raid channel update:", err)
     );
 

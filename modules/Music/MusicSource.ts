@@ -103,7 +103,7 @@ let botCheckReported = false;
 
 /** Tells the admins (bot log channel) once per process when YouTube's bot check blocks playback. */
 function reportBotCheck(message: string) {
-  if (botCheckReported || !/sign in to confirm|not a bot/i.test(message)) return;
+  if (botCheckReported || !/not a bot/i.test(message)) return;
   botCheckReported = true;
   const hint = hasYoutubeWorkaround()
     ? "YouTube's bot check is blocking music even though YTDLP_COOKIES / YTDLP_PROXY is set. The cookies have probably expired or been rotated: export fresh ones (see CLAUDE.md, Music Player)."
@@ -432,12 +432,13 @@ export function friendlyError(message: string): string {
     return "YouTube is blocking the bot right now (it wants a sign-in), so YouTube songs won't play. SoundCloud links still work; the admins have been told.";
   if (/age[- ]restricted|confirm your age|inappropriate for some users/i.test(message))
     return "That video is age-restricted, so I can't play it.";
+  // Before the next one, which also matches "not available".
+  if (/requested format is not available|no video formats/i.test(message))
+    return "I couldn't find any audio in that link.";
   if (/private video|unavailable|has been removed|not available|HTTP Error 404/i.test(message))
     return "That video or link is unavailable.";
   if (/proxy|connection refused|timed out|name or service not known|network is unreachable/i.test(message))
     return "I couldn't reach the music site right now. Try again in a moment.";
-  if (/requested format is not available|no video formats/i.test(message))
-    return "I couldn't find any audio in that link.";
   return "Couldn't load that track.";
 }
 

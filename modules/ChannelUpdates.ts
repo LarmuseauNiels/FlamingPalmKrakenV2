@@ -22,6 +22,8 @@ export abstract class ChannelUpdates {
         content: message,
         embeds: embed.embeds,
         components: embed.components,
+        // The message can hold a member-written raid title: no @everyone or roles.
+        allowedMentions: { parse: ["users"] },
       } as MessageCreateOptions)
       .catch((error) => log.error("Failed to send raid update message:", error));
   }

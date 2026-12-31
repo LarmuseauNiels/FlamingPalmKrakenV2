@@ -8,9 +8,6 @@ import {
   TextChannel,
 } from "discord.js";
 import { IHandler } from "../../interfaces/IHandler";
-import { createLogger } from "../../utils/logger";
-
-const log = createLogger("AdminHandler");
 
 export default class AdminHandler implements IHandler {
   name = "admin";
@@ -29,9 +26,8 @@ export default class AdminHandler implements IHandler {
 
   async execute(interaction: ChatInputCommandInteraction) {
     const command = interaction.options.getString("command");
-    try {
-      if (command === "generate info") {
-        const text1 = `# Welcome to the Flaming Palm
+    if (command === "generate info") {
+      const text1 = `# Welcome to the Flaming Palm
 
 ## :palm_tree: About us
 The Flaming Palm is a gaming community that specializes in organizing and hosting events to foster unity among our members. We are an active community involved in a variety of games and warmly welcome new members to join us.
@@ -44,42 +40,39 @@ We offer several game-specific roles that can be self-assigned by anyone using t
 
 ## :palm_tree: Events
 We organize a variety of events on a weekly or biweekly basis. You can find information about these events in the Discord Events tab or on our website's calendar.`;
-        const row2 = new ActionRowBuilder<ButtonBuilder>().addComponents(
-          new ButtonBuilder()
-            .setLabel("Calendar")
-            .setURL("https://flamingpalm.com/calendar")
-            .setStyle(ButtonStyle.Link)
-        );
+      const row2 = new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setLabel("Calendar")
+          .setURL("https://flamingpalm.com/calendar")
+          .setStyle(ButtonStyle.Link)
+      );
 
-        await (interaction.channel as TextChannel).send({
-          content: text1,
-          components: [row2],
-        });
+      await (interaction.channel as TextChannel).send({
+        content: text1,
+        components: [row2],
+      });
 
-        const text3 = `## :palm_tree: Points & Achievements
+      const text3 = `## :palm_tree: Points & Achievements
 
 Members of our community have the opportunity to earn Achievements through various activities, with a primary focus on participating in events and recruiting new members. These Achievements grant :palm_tree:  points. The accumulated points can be redeemed for rewards on our webstore.`;
-        const row3 = new ActionRowBuilder<ButtonBuilder>().addComponents(
-          new ButtonBuilder()
-            .setLabel("Webstore")
-            .setURL("https://flamingpalm.com/members/store")
-            .setStyle(ButtonStyle.Link),
-          new ButtonBuilder()
-            .setLabel("Info page")
-            .setURL("https://flamingpalm.com/members/info")
-            .setStyle(ButtonStyle.Link)
-        );
+      const row3 = new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setLabel("Webstore")
+          .setURL("https://flamingpalm.com/members/store")
+          .setStyle(ButtonStyle.Link),
+        new ButtonBuilder()
+          .setLabel("Info page")
+          .setURL("https://flamingpalm.com/members/info")
+          .setStyle(ButtonStyle.Link)
+      );
 
-        await (interaction.channel as TextChannel).send({
-          content: text3,
-          components: [row3],
-        });
-      }
-
-      interaction.reply({ content: "done", ephemeral: true });
-    } catch (e) {
-      log.error("Admin command error:", e);
+      await (interaction.channel as TextChannel).send({
+        content: text3,
+        components: [row3],
+      });
     }
+
+    await interaction.reply({ content: "done", ephemeral: true });
   }
 
   isGuild = true;

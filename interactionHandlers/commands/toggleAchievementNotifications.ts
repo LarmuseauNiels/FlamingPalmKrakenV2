@@ -10,15 +10,19 @@ export default class ToggleAchievementNotificationsHandler implements IHandler {
     ) as SlashCommandBuilder;
 
   async execute(interaction: CommandInteraction) {
-    let isEnabling = true;
-    const result = await global.client.prisma.members.findUnique({
+    const member = await global.client.prisma.members.findUnique({
       where: { ID: interaction.user.id },
       select: { AchievementNotifications: true },
     });
 
-    if (result?.AchievementNotifications) {
-      isEnabling = false;
+    if (!member) {
+      await interaction.reply({
+        content: "You don't have a profile yet — it's created within 15 minutes of joining.",
+        ephemeral: true,
+      });
+      return;
     }
+    const isEnabling = !member.AchievementNotifications;
 
     await global.client.prisma.members.update({
       where: { ID: interaction.user.id },

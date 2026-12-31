@@ -1,5 +1,6 @@
 import axios from "axios";
 import { createLogger } from "../utils/logger";
+import { decodeHtmlEntities } from "../utils/htmlEntities";
 
 const log = createLogger("SteamModule");
 
@@ -144,8 +145,7 @@ function formatSearchPrice(hit: SteamSearchHit): string | null {
 }
 
 function stripTags(html: string): string {
-  return html
-    .replace(/<[^>]*>/g, "")
+  return decodeHtmlEntities(html.replace(/<[^>]*>/g, ""))
     .replace(/\s+/g, " ")
     .trim();
 }

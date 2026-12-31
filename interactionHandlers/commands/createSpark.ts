@@ -10,6 +10,7 @@ import moment from "moment-timezone";
 import { IHandler } from "../../interfaces/IHandler";
 import { createLogger } from "../../utils/logger";
 import { DISCORD_IDS } from "../../utils/config";
+import { decodeHtmlEntities } from "../../utils/htmlEntities";
 import { PublicUrlError, fetchPublic } from "../../utils/publicUrl";
 
 const log = createLogger("CreateSparkCommand");
@@ -67,7 +68,7 @@ export default class CreateSparkCommand implements IHandler {
         await this.fail(interaction, "Could not extract a banner image from the provided Steam URL.");
         return;
       }
-      const bannerUrl = match[1];
+      const bannerUrl = decodeHtmlEntities(match[1]);
 
       // Extract game name from Steam page
       const titleRegex = /<meta property="og:title" content="(.*?)"/;
@@ -78,7 +79,7 @@ export default class CreateSparkCommand implements IHandler {
       }
       // Steam's og:title is "<game> on Steam"; keep just the game name.
       // During a sale the title is "Save 20% on Valheim on Steam".
-      const gameName = titleMatch[1].replace(/\s+on Steam$/i, "").replace(/^Save \d+% on\s+/i, "").trim();
+      const gameName = decodeHtmlEntities(titleMatch[1]).replace(/\s+on Steam$/i, "").replace(/^Save \d+% on\s+/i, "").trim();
 
       // Fetch the banner image and convert it to a base64 string
       const image = await fetchPublic(bannerUrl, DOWNLOAD_TIMEOUT_MS, MAX_DOWNLOAD_BYTES);

@@ -3,7 +3,7 @@ import { createLogger } from "../../utils/logger";
 import { TimeParser } from "../../utils/TimeParser";
 import { joinOutcome } from "../../modules/RaidModule";
 import { ToolContext } from "./types";
-import { checkSchedulingAttendee } from "./raidTools";
+import { checkSchedulingAttendee, MAX_RAID_TITLE_CHARS } from "./raidTools";
 import { checkMemberHasAnyRole, formatTime, parseArgs } from "./toolHelpers";
 
 const log = createLogger("OllamaAI");
@@ -48,6 +48,9 @@ export async function checkConfirmable(name: string, args: any, ctx: ToolContext
     case "createRaid": {
       const title = typeof args.title === "string" ? args.title.trim() : "";
       if (!title) return { error: "A raid title is required." };
+      if (title.length > MAX_RAID_TITLE_CHARS) {
+        return { error: `A raid title can be at most ${MAX_RAID_TITLE_CHARS} characters. Suggest a shorter one.` };
+      }
       const minPlayers = typeof args.minPlayers === "number" && args.minPlayers >= 1 ? Math.floor(args.minPlayers) : 4;
       return { label: `Create raid "${title}" (min ${minPlayers})`, args: { title, minPlayers } };
     }

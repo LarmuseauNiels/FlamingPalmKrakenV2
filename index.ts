@@ -18,8 +18,10 @@ if (process.env.DISABLE) {
 assertRequiredEnv();
 
 Bugsnag.start({
-  // Optional: unset keeps the previous behaviour (Bugsnag logs that it has no key).
-  apiKey: process.env.BUGSNAG_API_KEY as string,
+  // Optional, but Bugsnag refuses to start without a key and the web API needs
+  // its Express plugin: without one it runs with a placeholder and sends nothing.
+  apiKey: process.env.BUGSNAG_API_KEY || "0".repeat(32),
+  ...(process.env.BUGSNAG_API_KEY ? {} : { enabledReleaseStages: [] }),
   plugins: [BugsnagPluginExpress],
   appVersion: (process.env.CAPROVER_GIT_COMMIT_SHA ?? "unknown").slice(0, 7),
   releaseStage: process.env.NODE_ENV || "development",

@@ -528,18 +528,24 @@ export abstract class RaidScheduler {
     // Claim the raid atomically: votes now arrive from the DM menu, the board
     // and the periodic check, and two of those can reach consensus at the same
     // moment. Only the caller that flips 2 → 3 sends the confirmations.
-    const claimed = await global.client.prisma.raids.updateMany({
-      where: { ID: raid.ID, Status: 2 },
-      data: { Status: 3, ...flagsPassedAtBooking(startTime, new Date()) },
+    // One transaction, so a failure can't leave it Scheduled without a time:
+    // it stays in Status 2 and the next check tries again.
+    const claimed = await global.client.prisma.$transaction(async (tx) => {
+      const { count } = await tx.raids.updateMany({
+        where: { ID: raid.ID, Status: 2 },
+        data: { Status: 3, ...flagsPassedAtBooking(startTime, new Date()) },
+      });
+      if (count === 0) return false;
+      await tx.raidSchedulingOption.update({
+        where: { ID: key.ID },
+        data: { IsSelected: true },
+      });
+      return true;
     });
-    if (claimed.count === 0) {
+    if (!claimed) {
       log.info("Raid " + raid.ID + " was already scheduled by another check");
       return;
     }
-    await global.client.prisma.raidSchedulingOption.update({
-      where: { ID: key.ID },
-      data: { IsSelected: true },
-    });
 
     // Surface the confirmed raid on the server's Events tab. External events
     // require both an end time and a location; we run 2h from the chosen start

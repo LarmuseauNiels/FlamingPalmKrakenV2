@@ -1,6 +1,10 @@
 import { ChatInputCommandInteraction, PermissionFlagsBits, SlashCommandBuilder } from "discord.js";
 import { IHandler } from "../../interfaces/IHandler";
 import { RaidModule } from "../../modules/RaidModule";
+import { joinCapped } from "../../utils/embedTheme";
+
+/** Discord's limit for the text of a message. */
+const MAX_MESSAGE_CHARS = 2000;
 
 export default class EventSummaryHandler implements IHandler {
   name = "event-summary";
@@ -33,10 +37,9 @@ export default class EventSummaryHandler implements IHandler {
     // The old code first ran a sort with a one-argument comparator (a no-op)
     // and reversed it; only this ascending sort ever mattered.
     global.client.events = events.sort((a, b) => (a.scheduledStartTimestamp ?? 0) - (b.scheduledStartTimestamp ?? 0));
-    let contentText = "Upcoming events!\n";
-    global.client.events.forEach((event) => {
-      contentText += `${event.url}\n`;
-    });
+    const heading = "Upcoming events!\n";
+    const links = global.client.events.map((event) => event.url);
+    const contentText = heading + joinCapped(links, { max: MAX_MESSAGE_CHARS - heading.length, separator: "\n" });
 
     const raids = await RaidModule.getRaidMessage();
     await channel.send({ content: contentText, embeds: raids.embeds, components: raids.components });

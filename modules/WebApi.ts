@@ -82,7 +82,15 @@ export class WebApi {
 
     registerApiEndPoints(app);
 
-    // Bugsnag's handler must come first: it reports with request context and
+    // A body the parser refuses (malformed JSON, too large) is the caller's
+    // mistake: answer with its 4xx and keep it out of Bugsnag.
+    app.use(function (err: any, req: express.Request, res: express.Response, next: express.NextFunction) {
+      const refused = String(err?.type).startsWith("entity.") && err.status >= 400 && err.status < 500;
+      if (!refused || res.headersSent) return next(err);
+      res.status(err.status).send(err.status === 413 ? "Request body is too large" : "Request body could not be read");
+    });
+
+    // Bugsnag's handler must come before our last one: it reports with request context and
     // passes the error on with next(err). Ours ends the chain, so when it ran
     // first Bugsnag never saw any API error.
     app.use(middleware.errorHandler);

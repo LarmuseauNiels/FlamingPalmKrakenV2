@@ -109,7 +109,10 @@ export function watchServerConsole(
       headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/json" },
       timeout: 10000,
     });
-    return res.data.data;
+    const creds = res.data?.data;
+    // CapRover answers 200 with an HTML page while the panel is away.
+    if (!creds?.token || !creds?.socket) throw new Error("the panel sent no console credentials");
+    return creds;
   }
 
   async function reauth(ws: WebSocket): Promise<void> {
@@ -124,16 +127,16 @@ export function watchServerConsole(
 
   async function connect(): Promise<void> {
     let creds: { token: string; socket: string };
+    let ws: WebSocket;
     try {
       creds = await fetchCredentials();
+      // Wings only accepts connections whose Origin is the panel URL
+      ws = new WebSocket(creds.socket, { origin: baseUrl });
     } catch (err: any) {
       log.error(`Failed to get console websocket for ${identifier}:`, err.message || err);
       setTimeout(connect, 60_000);
       return;
     }
-
-    // Wings only accepts connections whose Origin is the panel URL
-    const ws = new WebSocket(creds.socket, { origin: baseUrl });
 
     ws.on("open", () => {
       ws.send(JSON.stringify({ event: "auth", args: [creds.token] }));
