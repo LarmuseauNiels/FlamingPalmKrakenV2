@@ -200,7 +200,7 @@ test("the raid list and votes button show who can make it", async () => {
   assert.match((await send("command", { user: "m2", commandName: "raid-votes", options: { raid: 99 } })).shown(), /Raid 99 not found/);
 });
 
-test("'Vote here instead' is only for attendees of a raid that is picking a time", async () => {
+test("'Show all times' is only for attendees of a raid that is picking a time", async () => {
   world([SCHEDULING, { id: 8, status: 3, players: ["m1"] }]);
   const press = (user: string, id: string) => send("button", { user, customId: `raidResendMenu_${id}` });
   const ok = await press("m2", "7");
@@ -208,6 +208,26 @@ test("'Vote here instead' is only for attendees of a raid that is picking a time
   assert.ok(ok.isPrivate(), "in LFG, only they see their own votes");
   assert.match((await press("m8", "7")).shown(), /not signed up/);
   for (const id of ["8", "99", "abc"]) assert.match((await press("m1", id)).shown(), /isn't picking a time/);
+});
+
+test("'Yes' votes for that one time, keeps other votes, and can settle it", async () => {
+  const w = world([
+    { ...SCHEDULING, options: [{ id: 1, at: inHours(24), votes: ["m1", "m3"] }, { id: 2, at: inHours(48), votes: ["m2"] }, { id: 3, at: inHours(-1) }] },
+    { id: 8, status: 3, players: ["m2"] },
+  ]);
+  const press = async (user: string, id: string) => {
+    const i = await send("button", { user, customId: `raidVoteYes_${id}` });
+    assert.ok(i.isPrivate());
+    return i.answers[0].content; // a first vote is followed by the timezone offer
+  };
+  assert.match(await press("m8", "7_1"), /not signed up/);
+  for (const id of ["7_3", "7_99", "7"]) assert.match(await press("m2", id), /isn't up for voting/);
+  for (const id of ["8_1", "x_1"]) assert.match(await press("m2", id), /isn't picking a time/);
+  assert.equal(w.raid()!.Status, 2);
+  assert.match(await press("m2", "7_1"), /You're in for <t:/);
+  assert.deepEqual([...w.votes(1)].sort(), ["m1", "m2", "m3"]);
+  assert.deepEqual(w.votes(2), ["m2"]);
+  assert.equal(w.raid()!.Status, 3, "the last vote needed books the raid");
 });
 
 test("/raid-resend says whether the DM arrived", async () => {

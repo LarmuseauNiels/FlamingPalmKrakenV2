@@ -111,7 +111,8 @@ When the number of sign-ups reaches `minplayers`, the raid automatically moves t
    Kraken) and type when you can play, e.g. `Saturday 20:00`. The time is read in
    your own timezone; the bot asks for it the first time.
 3. Every suggestion is lettered (🇦, 🇧, 🇨, …), you are counted in on your own
-   suggestion, and every other participant gets a message to vote on it. Pick all
+   suggestion, and every other participant gets a message to vote on it. Press
+   **Yes** if you can make that time, or **Show all times** to see every suggestion. Pick all
    the times that work for you in the DM's dropdown — more than one is fine. A raid
    can have up to 25 suggested times.
 4. The DM also has a **"View votes"** button so you can see what everyone else has voted for so far.

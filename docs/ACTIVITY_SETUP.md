@@ -138,7 +138,8 @@ https://discord.com/activities/<CLIENT_ID>?custom_id=raid-<raidId>
 Discord passes `custom_id` to the Activity as `discordSdk.customId`; the Raids
 tab (`features/raids.ts`) opens that raid's board on first mount, falling back
 to the list if it can't load. When a member suggests a new time, attendees get
-a short notice with this link plus a **Vote here instead** button
+a short notice with this link, a **Yes** button that votes for that time
+(`buttons/raidVoteYes.ts`) and a **Show all times** button
 (`buttons/raidResendMenu.ts`) rather than a whole new voting menu each.
 
 ---

@@ -136,7 +136,7 @@ FlamingPalmKrakenV2/
 ├── events/                   # Discord.js event handlers
 ├── interactionHandlers/
 │   ├── commands/             # 21 slash command handlers
-│   ├── buttons/              # 12 button interaction handlers
+│   ├── buttons/              # 13 button interaction handlers
 │   ├── selects/              # 4 select menu handlers
 │   └── contextmenus/         # 3 right-click context menu handlers
 ├── modules/

@@ -123,9 +123,13 @@ test("scheduling buttons keep their ids, with and without the raid board", () =>
       const ids = row.components.flatMap((c: any) => c.custom_id ?? []);
       assert.deepEqual(ids, ["raidSuggestTime_7", "raidVotes_7", "raidInvitePick_7"]);
       assert.equal(row.components.length, enabled === "true" ? 4 : 3);
-      const notice = RaidEmbeds.buildNewTimeNotice(raid({ Title: NASTY }), new Date(), id(1));
+      const notice = RaidEmbeds.buildNewTimeNotice(raid({ Title: NASTY }), 3, new Date(), id(1));
       check(notice.embeds[0]);
-      checkRows(notice.components);
+      const [vote] = checkRows(notice.components);
+      assert.deepEqual(
+        vote.components.map((c: any) => c.label),
+        ["Yes", "Show all times", ...(enabled === "true" ? ["Open raid board"] : [])]
+      );
     }
   } finally {
     for (const [key, value] of [["ACTIVITY_ENABLED", before.enabled], ["CLIENT_ID", before.client]] as const) {

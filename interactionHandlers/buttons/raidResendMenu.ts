@@ -3,7 +3,7 @@ import { IHandler } from "../../interfaces/IHandler";
 import { RaidScheduler } from "../../modules/RaidScheduler";
 
 /**
- * "Vote here instead" on a new-time notice or a vote reminder: answers with a
+ * "Show all times" on a new-time notice or a vote reminder: answers with a
  * fresh voting menu for members who'd rather not open the raid board. Reminders
  * can be in LFG, where the menu with someone's own votes is only shown to them.
  */

@@ -196,7 +196,7 @@ export abstract class RaidScheduler {
 
     if (!exists) {
       if (RaidEmbeds.raidBoardUrl(raidId)) {
-        await this.SendNewTimeDMs(raid, timestamp, memberId);
+        await this.SendNewTimeDMs(raid, option.ID, timestamp, memberId);
       } else {
         await this.SendSchedulingDMs(raidId);
       }
@@ -381,11 +381,16 @@ export abstract class RaidScheduler {
   }
 
   /**
-   * Tells every attendee (except the suggester) about a new time with a link
-   * to the raid board, instead of re-sending each of them a full voting menu.
+   * Tells every attendee (except the suggester) about a new time with a Yes
+   * button and a link to the raid board, instead of re-sending each of them a full voting menu.
    */
-  static async SendNewTimeDMs(raid: Raids & { RaidAttendees: RaidAttendees[] }, timestamp: Date, suggesterId: string) {
-    const notice = RaidEmbeds.buildNewTimeNotice(raid, timestamp, suggesterId);
+  static async SendNewTimeDMs(
+    raid: Raids & { RaidAttendees: RaidAttendees[] },
+    optionId: number,
+    timestamp: Date,
+    suggesterId: string
+  ) {
+    const notice = RaidEmbeds.buildNewTimeNotice(raid, optionId, timestamp, suggesterId);
     for (const attendee of raid.RaidAttendees) {
       if (attendee.MemberId === suggesterId) continue;
       global.client.users

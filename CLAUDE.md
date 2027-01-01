@@ -46,7 +46,7 @@ FlamingPalmKrakenV2/
 ├── events/                   # Discord.js event handlers (10 files)
 ├── interactionHandlers/
 │   ├── commands/             # 20 slash command handlers
-│   ├── buttons/              # 12 button interaction handlers
+│   ├── buttons/              # 13 button interaction handlers
 │   ├── selects/              # 4 select menu handlers
 │   └── contextmenus/         # 3 right-click context menu handlers
 ├── activity/                 # Discord Activity SPA (Vite + TS) — see docs/ACTIVITY_SETUP.md

@@ -372,28 +372,41 @@ export abstract class RaidEmbeds {
 
   /**
    * Short DM for a newly suggested time when the raid board is available:
-   * points at the live board instead of re-sending every attendee a full
+   * a one-click yes and the live board instead of re-sending every attendee a full
    * voting menu (Discord can't update menus in DMs that were already sent).
    */
-  static buildNewTimeNotice(raid: Raids, timestamp: Date, suggesterId: string) {
+  static buildNewTimeNotice(raid: Raids, optionId: number, timestamp: Date, suggesterId: string) {
     const embed = baseEmbed("info", `${RAIDS_FOOTER} · Raid #${raid.ID}`)
       .setTitle(`🗓️ New time suggested: ${this.safeTitle(raid)}`)
       .setDescription(`**${timeTag(timestamp)}** (${timeTag(timestamp, "R")})\nSuggested by <@${suggesterId}>. Can you make it?`);
-    return { embeds: [embed], components: [this.buildVoteRow(raid.ID)] };
+    return { embeds: [embed], components: [this.buildVoteRow(raid.ID, optionId)] };
   }
 
-  /** Vote on the board (when there is one), or get the voting menu as a reply (buttons/raidResendMenu.ts). */
-  private static buildVoteRow(raidId: number) {
+  /**
+   * "Yes" to one time (buttons/raidVoteYes.ts; only when the message is about a
+   * single time), the full voting menu as a reply (buttons/raidResendMenu.ts),
+   * and the raid board when there is one.
+   */
+  private static buildVoteRow(raidId: number, optionId?: number) {
     const row = new ActionRowBuilder<ButtonBuilder>();
-    const board = this.buildRaidBoardButton(raidId, "Vote on the raid board");
-    if (board) row.addComponents(board);
-    return row.addComponents(
+    if (optionId !== undefined) {
+      row.addComponents(
+        new ButtonBuilder()
+          .setCustomId(`raidVoteYes_${raidId}_${optionId}`)
+          .setLabel("Yes")
+          .setEmoji("✅")
+          .setStyle(ButtonStyle.Success)
+      );
+    }
+    row.addComponents(
       new ButtonBuilder()
         .setCustomId(`raidResendMenu_${raidId}`)
-        .setLabel(board ? "Vote here instead" : "Vote")
+        .setLabel("Show all times")
         .setEmoji("🗳️")
         .setStyle(ButtonStyle.Secondary)
     );
+    const board = this.buildRaidBoardButton(raidId);
+    return board ? row.addComponents(board) : row;
   }
 
   /** Plain text above the voting DM: it's what the push notification shows. */

@@ -202,6 +202,7 @@ test("with the raid board on, the others get a short notice and the suggester no
   assert.equal(w.dmsTo("m1").length, 0);
   assert.equal(w.dmsTo("m2").length, 1);
   assert.ok(componentsOf(w.rawDmsTo("m2")[0]).every((c) => !c.options), "no voting menu");
+  assert.equal(componentsOf(w.rawDmsTo("m2")[0])[0].custom_id, `raidVoteYes_7_${w.options(7)[0].ID}`);
 });
 
 // --- consensus ---------------------------------------------------------------
