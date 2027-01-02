@@ -1561,8 +1561,10 @@ input:focus-visible {
     gap: 2px 10px;
   }
 
+  /* Admins get three buttons, which don't fit on one line. */
   .raid-actions {
     flex-basis: 100%;
+    flex-wrap: wrap;
     justify-content: flex-end;
   }
 

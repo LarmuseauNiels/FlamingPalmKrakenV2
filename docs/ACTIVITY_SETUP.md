@@ -54,7 +54,9 @@ and a more reliable answer.
 ## Developer portal setup
 
 1. **Enable Activities.** Application → Activities → enable. Under *Settings*,
-   set the supported platforms (web + mobile).
+   tick **iOS** and **Android** next to Web in the supported platforms and save.
+   Discord only ticks web/desktop by default, and then the Activity can't be
+   launched from the phone app.
 2. **URL Mappings.** Application → Activities → URL Mappings:
 
    | Prefix | Target |
@@ -157,3 +159,4 @@ a short notice with this link, a **Yes** button that votes for that time
       purchase channel, exactly as the website does
 - [ ] A non-member of the guild gets 403, not a store
 - [ ] "Open raid board" in a scheduling DM launches the Activity on that raid's board
+- [ ] The same link, and `/shop`, open the Activity in the iOS and Android apps
