@@ -34,7 +34,7 @@ const author = (ctx: ToolContext) => ctx.authorId || "";
 
 export const TOOL_HANDLERS: Readonly<Record<string, ToolHandler>> = {
   getEvents: (_args, ctx) => getEventsString(ctx.timezone),
-  getRaids: () => getRaidsString(),
+  getRaids: (_args, ctx) => getRaidsString(ctx),
   getStore: () => getStoreString(),
   getRaidDetails: (args, ctx) => getRaidDetailsString(args, ctx),
   getUpcomingRaids: (_args, ctx) => getUpcomingRaidsString(ctx.timezone),

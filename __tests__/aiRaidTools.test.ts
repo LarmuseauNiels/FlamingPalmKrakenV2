@@ -22,6 +22,23 @@ const run = async (tool: string, args: unknown = {}, ctx = context()) => {
 };
 const dbDown = () => { throw new Error("db down"); };
 
+// --- raid list ---------------------------------------------------------------------------
+
+test("the raid list has every current raid with its status, and no past or cancelled ones", async () => {
+  raidWorld([
+    { id: 1, title: "Open One", status: 1, players: ["m2"] },
+    { id: 2, title: "New Year's Party 🎉", status: 2, min: 3, players: ["m1", "m2"], options: [{ id: 1, at: inHours(24) }] },
+    { id: 3, title: "Booked", status: 3, options: [{ id: 2, at: inHours(48), selected: true }, { id: 3, at: inHours(72) }] },
+    { id: 4, title: "Played", status: 3, options: [{ id: 4, at: inHours(-48), selected: true }, { id: 5, at: inHours(24) }] },
+    { id: 5, title: "Cancelled", status: 4 },
+  ]);
+  const lines = (await run("getRaids", {}, context("m1", "Europe/Brussels"))).split("\n");
+  assert.equal(lines.length, 3);
+  assert.match(lines[0], /Open One - ID: 1 - Status: Open .* - Attendees: 1\/4$/);
+  assert.match(lines[1], /New Year's Party 🎉 - ID: 2 - Status: Scheduling .* - Attendees: 2\/3 - the member is signed up$/);
+  assert.match(lines[2], /Booked - ID: 3 - Status: Scheduled for Fri 12 Jun 2026 14:00 Europe\/Brussels/);
+});
+
 // --- raid details ------------------------------------------------------------------------
 
 test("raid details list who is in, and each time with its votes in the member's timezone", async () => {

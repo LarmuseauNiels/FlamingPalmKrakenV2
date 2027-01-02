@@ -9,16 +9,29 @@ import { formatTime, parseArgs } from "./toolHelpers";
 
 const log = createLogger("OllamaAI");
 
-export async function getRaidsString(): Promise<string> {
+/** Every raid a member can mean: open, picking a time, or booked and still to come. The model matches names against this list. */
+export async function getRaidsString(ctx: ToolContext): Promise<string> {
   const raids = await globalThis.client.prisma.raids.findMany({
-    include: { RaidAttendees: true },
-    where: { Status: 1 },
+    include: { RaidAttendees: true, RaidSchedulingOption: { where: { IsSelected: true } } },
+    where: {
+      OR: [
+        { Status: { in: [1, 2] } },
+        { Status: 3, RaidSchedulingOption: { some: { IsSelected: true, Timestamp: { gt: new Date() } } } },
+      ],
+    },
   });
-  let string = "";
-  raids.forEach((raid) => {
-    string += `Raid: ${raid.Title} - ID: ${raid.ID} - Attendees: ${raid.RaidAttendees.length}/${raid.MinPlayers} \n`;
-  });
-  return string || "No open raids found.";
+  if (raids.length === 0) return "No open raids, raids picking a time or upcoming raids found.";
+
+  return raids
+    .map((raid) => {
+      const time = raid.RaidSchedulingOption[0]?.Timestamp;
+      let status = "Open (gathering players, not picking a time yet)";
+      if (raid.Status === 2) status = "Scheduling (voting on times, new times can be suggested)";
+      if (raid.Status === 3) status = `Scheduled for ${time ? formatTime(time, ctx.timezone) : "an unknown time"}`;
+      const signedUp = raid.RaidAttendees.some((a) => a.MemberId === ctx.authorId) ? " - the member is signed up" : "";
+      return `Raid: ${raid.Title} - ID: ${raid.ID} - Status: ${status} - Attendees: ${raid.RaidAttendees.length}/${raid.MinPlayers ?? 4}${signedUp}`;
+    })
+    .join("\n");
 }
 
 export async function getRaidDetailsString(rawArgs: string | object, ctx: ToolContext): Promise<string> {

@@ -7,7 +7,13 @@
 /** OpenAI-style function tool definitions, in the order the model sees them. */
 export const TOOL_DEFINITIONS: any[] = [
   { type: "function", function: { name: "getEvents", description: "Get the current discord events for the week" } },
-  { type: "function", function: { name: "getRaids", description: "Get the current available raids to join" } },
+  {
+    type: "function",
+    function: {
+      name: "getRaids",
+      description: "List all current raids with their ID and status: open (gathering players), in scheduling (voting on times) and scheduled (upcoming). Use this to find which raid a member means, picking the closest title even when they spell or word it differently, and to see which raids can be joined.",
+    },
+  },
   { type: "function", function: { name: "getStore", description: "Get the current available rewards in the FlamingPalm store" } },
   {
     type: "function",
@@ -389,6 +395,9 @@ export const SYSTEM_PROMPT =
   "- Members earn 'palm tree' points for participating in events, redeemable at https://flamingpalm.com.\n" +
   "- Use the tools provided to fetch real-time data about events, raids, the store, and scheduled raids when asked. " +
   "If a member mentions a raid by name or asks about a specific raid, use getRaids first to find the raid ID, then use getRaidDetails for full information.\n" +
+  "- Members rarely type a raid's exact title. Compare what they wrote with every title from getRaids and take the closest one, ignoring capitals, punctuation, typos, missing or extra words (like 'raid'), abbreviations and language. " +
+  "If one raid clearly fits, go ahead with it and name it by its real title. If several fit, ask which one. Only if none comes close, say so and list the current raids. Call getRaids again rather than relying on an earlier answer that a raid wasn't found.\n" +
+  "- When a member asks to add, propose or suggest a time for a raid, find the raid with getRaids and call suggestRaidTime with their date/time word for word. This only works for raids in scheduling that they are signed up for; otherwise explain what the raid's status is.\n" +
   "- Confirm buttons: createRaid, joinRaid, leaveRaid, manageGameServer and suggestRaidTime never act straight away. Calling them puts a Confirm button under your reply, and the action only happens when the member presses it. " +
   "So call them as soon as the member's intent is clear — only ask a question first when something is genuinely ambiguous (e.g. which of two raids they mean) — and then tell them to press the button. " +
   "Never say one of these actions is done; say it is waiting for their confirmation.\n" +

@@ -99,7 +99,7 @@ test("tool results go back to the model before it answers", async () => {
     [{ players: ["m1"] }]);
   const { response, messages } = await w.ask("any raids?");
   assert.equal(response, "Deep Dungeon needs you.");
-  assert.match(w.requests[1].slice(-2)[0].content, /Raid: Deep Dungeon - ID: 7 - Attendees: 1\/4/);
+  assert.match(w.requests[1].slice(-2)[0].content, /Raid: Deep Dungeon - ID: 7 - Status: Open .* - Attendees: 1\/4/);
   assert.match(w.toolReplies()[2], /Open raids still gathering players[\s\S]*Deep Dungeon/);
   assertToolCallsAnswered(messages);
 });
